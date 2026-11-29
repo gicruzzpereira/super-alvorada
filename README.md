@@ -65,6 +65,6 @@ Carrinhos, favoritos e localização também são sincronizados com o banco: par
 
 A inscrição salva o e-mail no MySQL e envia uma mensagem de boas-vindas com link para as ofertas por SMTP. A configuração local usa Gmail (`smtp.gmail.com`, porta `465`, SSL). Preencha `ALVORADA_SMTP_USERNAME` com o endereço Gmail e `ALVORADA_SMTP_PASSWORD` com uma senha de app; o remetente pode ser o mesmo Gmail. Para links válidos fora desta máquina, configure `ALVORADA_SITE_URL` com o endereço público do site.
 
-No Google, ative a verificação em duas etapas e gere uma senha de app para o site. O arquivo `.env.local` já está preparado nesta máquina e ignorado pelo Git. Não envie a senha de app pelo chat nem a publique no repositório.
+No Google, ative a verificação em duas etapas e gere uma senha de app para o site. Para configurar por arquivo, crie `.env.local.php` com a primeira linha `<?php http_response_code(404); exit; ?>` e copie as variáveis de `.env.example` abaixo dela. Mantenha a primeira linha para que o servidor PHP retorne 404 se alguém abrir o arquivo pelo navegador. O Git ignora esse arquivo.
 
 Sem essas configurações, o site ainda salva a inscrição, mas informa que o e-mail não pôde ser enviado. Configure SMTP no Apache/PHP antes de prometer envio real aos clientes.

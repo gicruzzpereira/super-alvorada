@@ -28,6 +28,8 @@ try{
     if(!$deliveryMode)$frete=0.0;
     if($deliveryCep&&in_array($deliveryMode,['expressa','agendada','retirada'],true)){$deliveryRates=opcoesFretePorCep($pdo,$deliveryCep,$deliveryMode==='retirada');$frete=(float)$deliveryRates[$deliveryMode];}
     $products=$pdo->query('SELECT id_produto,nome,tipo_medida,preco_unitario FROM produtos WHERE ativo=1 ORDER BY nome')->fetchAll();
+    $flyerProducts=$pdo->query('SELECT -900-e.id_item_encarte AS id_produto,e.nome,e.tipo_medida,e.preco AS preco_unitario FROM itens_encarte_site e JOIN produtos p ON p.id_produto=e.id_produto AND p.tipo_medida=e.tipo_medida WHERE e.ativo=1 AND p.ativo=1 AND p.estoque_qtd>0')->fetchAll();
+    $products=array_merge($products,$flyerProducts);
     if($loggedIn){
         $q=$pdo->prepare('SELECT * FROM enderecos WHERE id_usuario=? ORDER BY id_endereco DESC');
         $q->execute([(int)$user['id_usuario']]);
@@ -71,24 +73,38 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $pdo->beginTransaction();
             $sum=0;
             $lines=[];
+            $requestedStock=[];
             $st=$pdo->prepare('SELECT * FROM produtos WHERE id_produto=? AND ativo=1 FOR UPDATE');
+            $offer=$pdo->prepare('SELECT p.id_produto,p.tipo_medida,p.estoque_qtd,e.preco AS preco_unitario FROM itens_encarte_site e JOIN produtos p ON p.id_produto=e.id_produto AND p.tipo_medida=e.tipo_medida WHERE e.id_item_encarte=? AND e.ativo=1 AND p.ativo=1 FOR UPDATE');
             foreach($cart as $item){
                 if(!is_array($item)||!isset($item['id'],$item['qty']))throw new RuntimeException('O carrinho contém um item inválido.');
-                $st->execute([(int)$item['id']]);
-                $product=$st->fetch();
+                $itemId=(int)$item['id'];
+                $query=$itemId < -900 ? $offer : $st;
+                $query->execute([$itemId < -900 ? -900-$itemId : $itemId]);
+                $product=$query->fetch();
                 $qty=(float)$item['qty'];
-                if(!$product||$qty<=0||($product['tipo_medida']==='UN'&&$qty!=floor($qty))||$product['estoque_qtd']<$qty)throw new RuntimeException('Um item não está mais disponível na quantidade desejada.');
+                if(!$product||!is_finite($qty)||$qty<=0||round($qty,3)!==$qty||($product['tipo_medida']==='UN'&&$qty!=floor($qty)))throw new RuntimeException('Um item não está mais disponível na quantidade desejada.');
+                $productId=(int)$product['id_produto'];
+                $requestedStock[$productId]=round(($requestedStock[$productId]??0)+$qty,3);
+                if($requestedStock[$productId]>(float)$product['estoque_qtd'])throw new RuntimeException('Um item não está mais disponível na quantidade desejada.');
                 $sum+=$qty*(float)$product['preco_unitario'];
                 $lines[]=[$product,$qty];
             }
+            $sum=round($sum,2);
             $coupon=null;$discount=0.0;
             if($selectedCoupon){
                 $couponQuery=$pdo->prepare('SELECT c.* FROM cupons c JOIN cupons_clientes cc USING(id_cupom) WHERE c.id_cupom=? AND cc.id_usuario=? AND cc.usado_em IS NULL AND c.ativo=1 AND (c.validade IS NULL OR c.validade>=CURRENT_DATE) AND (c.limite_usos IS NULL OR c.usos<c.limite_usos) FOR UPDATE');
                 $couponQuery->execute([$selectedCoupon,(int)$user['id_usuario']]);$coupon=$couponQuery->fetch();
                 if(!$coupon)throw new RuntimeException('O cupom escolhido não está mais disponível.');
                 if($sum<(float)$coupon['pedido_minimo'])throw new RuntimeException('O pedido não atingiu o valor mínimo para usar esse cupom.');
-                $discount=$coupon['tipo']==='percentual'?$sum*(float)$coupon['valor']/100:(float)$coupon['valor'];
-                $discount=min($sum,$discount);
+                if($coupon['tipo']==='frete_gratis'){
+                    if(!in_array($deliveryMode,['agendada','expressa'],true)||$frete<=0)throw new RuntimeException('O cupom de frete grátis exige uma entrega com frete. Remova o cupom para continuar com a retirada.');
+                    $discount=$frete;
+                }else{
+                    $discount=$coupon['tipo']==='percentual'?$sum*(float)$coupon['valor']/100:(float)$coupon['valor'];
+                    $discount=min($discount,$sum);
+                }
+                $discount=round($discount,2);
             }
             $total=max(0,$sum+$frete-$discount);
             $ins=$pdo->prepare("INSERT INTO pedidos(id_cliente,id_endereco,id_cupom,valor_desconto,status,valor_subtotal,valor_frete,valor_total,metodo_pagamento,modalidade_entrega,cep_entrega,data_entrega,horario_entrega,pin_entrega) VALUES(?,?,?,?,'pendente',?,?,?,?,?,?,?,?,?)");
@@ -107,6 +123,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 if($claimed->rowCount()!==1)throw new RuntimeException('O cupom já foi usado ou não está mais disponível.');
                 $pdo->prepare('UPDATE cupons SET usos=usos+1 WHERE id_cupom=?')->execute([(int)$coupon['id_cupom']]);
             }
+            $pdo->prepare("UPDATE cliente_estado_site SET carrinho_json='[]' WHERE id_usuario=?")->execute([(int)$user['id_usuario']]);
             $pdo->commit();
             unset($_SESSION['checkout_payment'],$_SESSION['checkout_coupon'],$_SESSION['entrega_cep'],$_SESSION['entrega_modalidade'],$_SESSION['entrega_frete'],$_SESSION['entrega_data'],$_SESSION['entrega_horario']);
             header('Location: /cliente/pedidos.php?pedido='.$order.'&compra=finalizada');
@@ -136,7 +153,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             <div class="checkout-items" data-checkout-items></div>
             <p class="checkout-empty muted" data-checkout-empty>Seu carrinho está vazio.</p>
             <div class="checkout-total-row"><span>Subtotal</span><strong data-checkout-subtotal>R$ 0,00</strong></div>
-            <div class="checkout-total-row checkout-coupon-total" data-coupon-total hidden><span>Desconto do cupom</span><strong data-coupon-discount>− R$ 0,00</strong></div>
+            <div class="checkout-total-row checkout-coupon-total" data-coupon-total hidden><span data-coupon-label>Desconto do cupom</span><strong data-coupon-discount>− R$ 0,00</strong></div>
             <div class="checkout-total-row"><span>Frete</span><strong><?=$deliveryMode?dinheiro($frete):'Escolha no carrinho'?></strong></div>
             <?php if($deliveryMode):?><div class="checkout-total-row"><span>Entrega</span><strong><?=h($deliveryMode==='expressa'?'Expressa':($deliveryMode==='agendada'?'Agendada':'Retirada na loja'))?></strong></div><?php endif;?>
             <div class="checkout-total-row checkout-grand-total"><span>Total</span><strong data-checkout-total>R$ 0,00</strong></div>
@@ -168,7 +185,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 <input type="hidden" name="cart" id="checkout-cart">
                 <input type="hidden" name="delivery_mode" value="<?=h($deliveryMode)?>">
                 <input type="hidden" name="delivery_cep" value="<?=h($deliveryCep)?>">
-                <?php if($loggedIn):?><label class="checkout-label" for="checkout-coupon">Cupom de desconto<select id="checkout-coupon" name="cupom"><option value="0">Não usar cupom</option><?php foreach($checkoutCoupons as $coupon):?><option value="<?=$coupon['id_cupom']?>" data-type="<?=h($coupon['tipo'])?>" data-value="<?=$coupon['valor']?>" data-minimum="<?=$coupon['pedido_minimo']?>" <?=$selectedCoupon===(int)$coupon['id_cupom']?'selected':''?>><?=h($coupon['codigo'].' · '.$coupon['titulo'])?> (<?=$coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])?> off)</option><?php endforeach;?></select></label><p class="checkout-coupon-warning" data-coupon-warning hidden></p><?php endif;?>
+                <?php if($loggedIn):?><label class="checkout-label" for="checkout-coupon">Cupom de desconto<select id="checkout-coupon" name="cupom"><option value="0">Não usar cupom</option><?php foreach($checkoutCoupons as $coupon):?><option value="<?=$coupon['id_cupom']?>" data-type="<?=h($coupon['tipo'])?>" data-value="<?=$coupon['valor']?>" data-minimum="<?=$coupon['pedido_minimo']?>" <?=$selectedCoupon===(int)$coupon['id_cupom']?'selected':''?>><?=h($coupon['codigo'].' · '.$coupon['titulo'])?> (<?=$coupon['tipo']==='frete_gratis'?'Frete grátis':($coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor']))?>)</option><?php endforeach;?></select></label><p class="checkout-coupon-warning" data-coupon-warning hidden></p><?php endif;?>
                 <label class="checkout-label" for="pagamento">Forma de pagamento
                     <select id="pagamento" name="pagamento">
                         <option value="pix" <?=$payment==='pix'?'selected':''?>>PIX</option>
@@ -233,7 +250,30 @@ const checkoutCoupon=document.querySelector('#checkout-coupon');
 const couponTotal=document.querySelector('[data-coupon-total]');
 const couponDiscountText=document.querySelector('[data-coupon-discount]');
 const couponWarning=document.querySelector('[data-coupon-warning]');
-function updateCheckoutTotal(){let discount=0;const option=checkoutCoupon?.selectedOptions[0];if(option&&Number(option.value)>0){const minimum=Number(option.dataset.minimum||0);if(checkoutSubtotal<minimum){couponTotal.hidden=true;if(couponWarning){couponWarning.hidden=false;couponWarning.textContent=`Este cupom exige um pedido mínimo de ${money(minimum)}.`}}else{if(couponWarning)couponWarning.hidden=true;discount=option.dataset.type==='percentual'?checkoutSubtotal*Number(option.dataset.value)/100:Number(option.dataset.value);discount=Math.min(checkoutSubtotal,discount);couponTotal.hidden=discount<=0;couponDiscountText.textContent='− '+money(discount)}}else{if(couponWarning)couponWarning.hidden=true;couponTotal.hidden=true}document.querySelector('[data-checkout-total]').textContent=money(Math.max(0,checkoutSubtotal+(checkoutCart.length?checkoutFreight:0)-discount));}
+function updateCheckoutTotal(){
+    const option=checkoutCoupon?.selectedOptions[0];
+    const freight=checkoutCart.length?checkoutFreight:0;
+    const freeShipping=option?.dataset.type==='frete_gratis';
+    let discount=0;
+    let warning='';
+    if(option&&Number(option.value)>0){
+        const minimum=Number(option.dataset.minimum||0);
+        if(checkoutSubtotal<minimum){
+            warning=`Este cupom exige um pedido mínimo de ${money(minimum)}.`;
+        }else if(freeShipping){
+            if(freight>0)discount=freight;
+            else warning='O cupom de frete grátis exige uma entrega com frete.';
+        }else{
+            const value=Number(option.dataset.value);
+            discount=Math.min(checkoutSubtotal,option.dataset.type==='percentual'?checkoutSubtotal*value/100:value);
+        }
+    }
+    if(couponWarning){couponWarning.hidden=!warning;couponWarning.textContent=warning;}
+    couponTotal.hidden=discount<=0;
+    couponTotal.querySelector('[data-coupon-label]').textContent=freeShipping?'Desconto no frete':'Desconto do cupom';
+    couponDiscountText.textContent='− '+money(discount);
+    document.querySelector('[data-checkout-total]').textContent=money(Math.max(0,checkoutSubtotal+freight-discount));
+}
 document.querySelector('[data-checkout-empty]').hidden=checkoutCart.length>0;
 document.querySelector('[data-checkout-subtotal]').textContent=money(checkoutSubtotal);
 updateCheckoutTotal();
@@ -256,7 +296,7 @@ cardName?.addEventListener('input',()=>document.querySelector('[data-card-previe
 cardExpiry?.addEventListener('input',()=>{const digits=cardExpiry.value.replace(/\D/g,'').slice(0,4);cardExpiry.value=digits.length>2?digits.slice(0,2)+'/'+digits.slice(2):digits;document.querySelector('[data-card-preview-expiry]').textContent=cardExpiry.value||'MM/AA'});
 checkoutForm?.addEventListener('submit',event=>{
     if(!checkoutCart.length){event.preventDefault();alert('Seu carrinho está vazio.');return;}
-    if(checkoutCart.some(item=>item.encarte===true)){event.preventDefault();alert('As ofertas do encarte foram adicionadas ao carrinho para consulta. Para finalizar a compra, esses itens precisam estar cadastrados no catálogo e no estoque da loja.');return;}
+    if(checkoutCart.some(item=>!checkoutCatalog.has(Number(item.id)))){event.preventDefault();alert('Uma oferta do encarte está indisponível. Remova o item no carrinho para continuar.');return;}
     if(paymentSelect.value==='cartao_credito'){event.preventDefault();alert('O pagamento com cartão está em demonstração. A integração ainda não está ativa, então nenhum dado será enviado.');return;}
     if(cartField)cartField.value=JSON.stringify(checkoutCart);
 });

@@ -27,20 +27,22 @@ try{
     $categories=$pdo->query('SELECT nome,slug FROM categorias ORDER BY id_categoria')->fetchAll();
     $cartCategoryLabels=['hortifruti'=>"Hortifr\u{00fa}ti",'acougue'=>"A\u{00e7}ougue",'farmacia'=>"Farm\u{00e1}cia",'frios-laticinios'=>"Frios & Latic\u{00ed}nios",'mercearia-graos'=>"Mercearia & Gr\u{00e3}os",'higiene-perfumaria'=>"Higiene & Perfumaria"];
     foreach($categories as &$category){if(isset($cartCategoryLabels[$category['slug']]))$category['nome']=$cartCategoryLabels[$category['slug']];}unset($category);
-    if($loggedIn){
-        $couponQuery=$pdo->prepare('SELECT c.* FROM cupons c JOIN cupons_clientes cc USING(id_cupom) WHERE cc.id_usuario=? AND cc.usado_em IS NULL AND c.ativo=1 AND (c.validade IS NULL OR c.validade>=CURRENT_DATE) AND (c.limite_usos IS NULL OR c.usos<c.limite_usos) ORDER BY c.codigo');
-        $couponQuery->execute([(int)$user['id_usuario']]);
+    try{
+        $couponQuery=$pdo->prepare('SELECT c.*, cc.usado_em, (c.validade < CURRENT_DATE) expirado FROM cupons c LEFT JOIN cupons_clientes cc ON cc.id_cupom=c.id_cupom AND cc.id_usuario=? WHERE c.ativo=1 ORDER BY c.codigo');
+        $couponQuery->execute([(int)($user['id_usuario']??0)]);
         $availableCoupons=$couponQuery->fetchAll();
-    }
+    }catch(PDOException $e){}
 }catch(Throwable $e){$products=[];$categories=[];}
 
 $flyerPhotos = [];
 if ($pdo) {
     try {
-        foreach ($pdo->query('SELECT id_item_encarte, slug FROM itens_encarte_site') as $item) {
+        foreach ($pdo->query('SELECT e.id_item_encarte,e.slug,e.nome,e.tipo_medida,e.preco,p.imagem_url FROM itens_encarte_site e JOIN produtos p ON p.id_produto=e.id_produto AND p.tipo_medida=e.tipo_medida WHERE e.ativo=1 AND p.ativo=1 AND p.estoque_qtd>0') as $item) {
+            $id = -(900 + (int)$item['id_item_encarte']);
+            $products[$id] = ['nome'=>$item['nome'],'tipo_medida'=>$item['tipo_medida'],'preco_unitario'=>$item['preco'],'imagem_url'=>$item['imagem_url']];
             $style = flyerPhotoSpriteStyle($item['slug']);
             if ($style !== null) {
-                $flyerPhotos[-(900 + (int)$item['id_item_encarte'])] = $style;
+                $flyerPhotos[$id] = $style;
             }
         }
     } catch (PDOException $e) {
@@ -67,7 +69,6 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['apply_coupon'])){
         $query->execute([(int)$user['id_usuario'],$code]);
         $coupon=$query->fetch();
         if(!$coupon||$coupon['usado_em']!==null){
-            unset($_SESSION['checkout_coupon']);
             $_SESSION['cart_coupon_message']='Cupom inválido, expirado ou já utilizado.';
         }else{
             $link=$pdo->prepare('INSERT IGNORE INTO cupons_clientes(id_usuario,id_cupom) VALUES(?,?)');
@@ -94,16 +95,23 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['newsletter_signup'])){
             $_SESSION['newsletter_message']='Inscrição confirmada. Enviamos um e-mail de boas-vindas com o link para acessar as ofertas.';
         }catch(Throwable $mailError){
             error_log('Newsletter email delivery failed: '.$mailError->getMessage());
-            $_SESSION['newsletter_message']='Seu e-mail foi salvo, mas o envio ainda não está configurado. A equipe precisa configurar o serviço de e-mail.';
+            $_SESSION['newsletter_message']='Sua inscrição foi salva. O e-mail de boas-vindas está indisponível no momento.';
         }
     }catch(Throwable $e){$_SESSION['newsletter_message']='Não foi possível concluir sua inscrição agora. Tente novamente.';}
     header('Location: '.((($_POST['newsletter_return']??'')==='home')?'/#newsletter':'/cliente/carrinho.php#newsletter'));
     exit;
 }
 
+function cartCouponUnavailableReason(array $coupon): string {
+    if($coupon['usado_em']!==null)return 'Você já usou este cupom.';
+    if($coupon['expirado'])return 'A validade deste cupom terminou.';
+    if($coupon['limite_usos']!==null&&(int)$coupon['usos']>=(int)$coupon['limite_usos'])return 'O limite de usos foi atingido.';
+    return '';
+}
+
 $appliedCoupon=null;
 if($loggedIn&&!empty($_SESSION['checkout_coupon'])){
-    foreach($availableCoupons as $coupon){if((int)$coupon['id_cupom']===(int)$_SESSION['checkout_coupon']){$appliedCoupon=$coupon;break;}}
+    foreach($availableCoupons as $coupon){if((int)$coupon['id_cupom']===(int)$_SESSION['checkout_coupon']&&cartCouponUnavailableReason($coupon)===''){$appliedCoupon=$coupon;break;}}
     if(!$appliedCoupon)unset($_SESSION['checkout_coupon']);
 }
 $csrfToken=csrf();
@@ -113,39 +121,10 @@ $csrfToken=csrf();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Carrinho de Compras | Supermercado Alvorada</title>
-    <link rel="stylesheet" href="/assets/css/style.css?v=63">
+    <link rel="stylesheet" href="/assets/css/style.css?v=80">
 </head>
 <body class="cart-page">
-<div class="topbar">
-    <div class="container">
-        <header class="header cart-site-header">
-            <a class="brand" href="/" aria-label="Alvorada Supermercado — início"><img class="brand-logo" src="/assets/images/alvorada-logo.png?v=1" alt="Supermercado Alvorada"></a>
-            <form class="search cart-search" action="/" method="get"><input name="q" placeholder="Buscar produtos, marcas e mais..." aria-label="Buscar produtos"><button class="search-button" aria-label="Buscar">⌕</button></form>
-            <a class="head-action address" href="/" aria-label="Entrega para São Paulo"><span class="pin">♥</span><span><small>Entregar para</small><strong>São Paulo</strong></span></a>
-            <?php $favoritesButtonClass='cart-header-favorites'; require __DIR__.'/../includes/favorites-button.php'; unset($favoritesButtonClass); ?>
-            <a class="icon-link coupon-header-link" href="../cupons.php" aria-label="Cupons disponíveis" title="Cupons disponíveis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 0 6.5 5h11A2.5 2.5 0 0 0 20 7.5v2a2.5 2.5 0 0 0 0 5v2a2.5 2.5 0 0 0-2.5 2.5h-11A2.5 2.5 0 0 0 4 16.5v-2a2.5 2.5 0 0 0 0-5z"/><path d="m9 14 6-6M9 8h.01M15 14h.01"/></svg></a>
-            <a class="icon-link cart-header-account" href="<?=$loggedIn?'/cliente/perfil.php':'/auth/login.php'?>" aria-label="<?=$loggedIn?h($user['nome']??'Minha conta'):'Entrar ou cadastrar'?>"><svg class="person-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span class="account-trigger-label"><?=$loggedIn?h($user['nome']??'Minha conta'):'Entrar / Cadastrar'?></span></a>
-            <a class="icon-link cart-header-cart" href="/cliente/carrinho.php" aria-label="Abrir carrinho de compras"><svg class="cart-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4 6h3l3.2 14.4a2 2 0 0 0 2 1.6h10.2a2 2 0 0 0 1.9-1.4L28 11H9"/><path d="M11 15h14M12 19h12"/><circle cx="13" cy="26" r="1.7"/><circle cx="23" cy="26" r="1.7"/></svg><span data-cart-count>0</span></a>
-        </header>
-    </div>
-    <div class="category-bar cart-category-bar"><nav class="container nav" aria-label="Categorias"><button class="category-menu-toggle cart-all-categories" type="button" data-cart-category-toggle aria-expanded="false" aria-controls="cart-category-menu"><b>☰</b> Todas as Categorias <span aria-hidden="true">⌄</span></button><div class="category-marquee"><div class="category-marquee-track"><div class="category-marquee-set"><?php foreach($categories as $category):?><a href="../categoria.php?slug=<?=rawurlencode($category['slug'])?>" data-cart-category="<?=h($category['slug'])?>"><?=h($category['nome'])?></a><?php endforeach;?></div><div class="category-marquee-set" aria-hidden="true"><?php foreach($categories as $category):?><a href="../categoria.php?slug=<?=rawurlencode($category['slug'])?>" tabindex="-1" data-cart-category="<?=h($category['slug'])?>"><?=h($category['nome'])?></a><?php endforeach;?></div></div></div></nav>
-        <div class="category-mega-menu container" id="cart-category-menu" hidden>
-            <a class="category-mega-link" href="../categoria.php?slug=ofertas"><strong>Ofertas do Dia</strong><span>Destaques promocionais da semana e combos especiais.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=hortifruti"><strong>Hortifrúti &amp; Orgânicos</strong><span>Frutas, legumes, verduras, temperos verdes e ovos caipiras.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=padaria"><strong>Padaria &amp; Confeitaria</strong><span>Pães artesanais, bolos, salgados assados, biscoitos e torradas.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=acougue-peixaria"><strong>Açougue &amp; Peixaria</strong><span>Carnes, aves, linguiças, itens para churrasco e filés de peixe.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=frios-laticinios"><strong>Frios &amp; Laticínios</strong><span>Queijos, presuntos, requeijão, leites, iogurtes e manteigas.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=mercearia-graos"><strong>Mercearia &amp; Grãos</strong><span>Arroz, feijão, massas, farinhas, cafés, óleos, molhos e enlatados.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=bebidas"><strong>Bebidas</strong><span>Sucos, águas, refrigerantes, chás gelados e cervejas.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=limpeza"><strong>Limpeza &amp; Utilidades</strong><span>Produtos de limpeza, esponjas, sacos de lixo e utilidades.</span></a>
-            <a class="category-mega-link" href="../categoria.php?slug=higiene-perfumaria"><strong>Higiene &amp; Perfumaria</strong><span>Sabonetes, shampoos, creme dental, desodorantes e papel higiênico.</span></a>
-<a class="category-mega-link" href="../categoria.php?slug=farmacia"><strong>Farmácia / Drogaria</strong><span>Medicamentos e itens essenciais de cuidado e bem-estar.</span></a>
-<a class="category-mega-link" href="../categoria.php?slug=pets"><strong>Pets</strong><span>Alimentos e cuidados para os companheiros da sua casa.</span></a>
-<a class="category-mega-link" href="../categoria.php?slug=peixaria"><strong>Peixaria</strong><span>Peixes e frutos do mar frescos para suas receitas.</span></a>
-<a class="category-mega-link" href="../categoria.php?slug=jornal"><strong>Jornal da Semana</strong><span>Veja o encarte e as ofertas da semana.</span></a>
-        </div>
-    </div>
-</div>
+<?php require __DIR__.'/../includes/customer-store-header.php'; ?>
 
 <main class="cart-main">
     <section class="cart-page-title"><h1>Carrinho de Compras</h1><p><a href="/">Início</a><span>/</span>Carrinho de Compras</p></section>
@@ -180,10 +159,43 @@ $csrfToken=csrf();
                 </section>
                 <section class="cart-summary-coupon" aria-label="Adicionar cupom">
                     <?php if($loggedIn):?>
-                        <?php if($appliedCoupon):?><div class="cart-coupon-applied"><span><strong><?=h($appliedCoupon['codigo'])?></strong> aplicado</span><form method="post"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="apply_coupon" value="1"><input type="hidden" name="coupon_action" value="remove"><button type="submit" aria-label="Remover cupom">Remover</button></form></div><?php else:?><form method="post" class="cart-coupon-form cart-summary-coupon-form"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="apply_coupon" value="1"><label class="sr-only" for="cart-coupon-code">Código do cupom</label><input id="cart-coupon-code" name="coupon_code" maxlength="40" placeholder="Adicionar cupom" autocomplete="off" required><button type="submit">Aplicar</button></form><?php endif;?><?php if($appliedCoupon&&(float)$appliedCoupon['pedido_minimo']>0):?><small class="cart-coupon-minimum">Pedido mínimo <?=dinheiro((float)$appliedCoupon['pedido_minimo'])?> para usar este cupom.</small><?php endif;?>
-                    <?php else:?><a class="cart-login-coupon" href="/auth/login.php?voltar=checkout">Entre ou cadastre-se para adicionar um cupom</a><?php endif;?>
+                        <?php if($appliedCoupon):?><div class="cart-coupon-applied"><span><strong><?=h($appliedCoupon['codigo'])?></strong> aplicado</span><form method="post"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="apply_coupon" value="1"><input type="hidden" name="coupon_action" value="remove"><button type="submit" aria-label="Remover cupom">Remover</button></form></div><small id="cart-applied-coupon-status" class="cart-coupon-minimum" role="status" hidden></small><?php endif;?>
+                    <?php endif;?>
+                    <details class="cart-coupon-picker" id="cupons" <?=($_GET['cupons']??'')==='1'?'open':''?>>
+                        <summary><?=$appliedCoupon?'Trocar cupom':'Adicionar cupom'?></summary>
+                        <?php if($loggedIn):?>
+                            <form method="post" class="cart-coupon-form cart-summary-coupon-form">
+                                <input type="hidden" name="csrf" value="<?=h($csrfToken)?>">
+                                <input type="hidden" name="apply_coupon" value="1">
+                                <label class="sr-only" for="cart-coupon-code">Código do cupom</label>
+                                <input id="cart-coupon-code" name="coupon_code" maxlength="40" placeholder="Digite um código" autocomplete="off" required>
+                                <button type="submit">Aplicar</button>
+                            </form>
+                        <?php else:?><a class="cart-login-coupon" href="/auth/login.php?voltar=carrinho">Entre ou cadastre-se para aplicar um cupom</a><?php endif;?>
+                        <?php if(!$availableCoupons):?><p>Nenhum cupom disponível no momento.</p><?php else:?>
+                            <ul class="cart-coupon-list">
+                                <?php foreach($availableCoupons as $coupon):
+                                    $reason=cartCouponUnavailableReason($coupon);
+                                    $selected=$appliedCoupon&&$coupon['id_cupom']===$appliedCoupon['id_cupom'];
+                                ?>
+                                    <li data-cart-coupon data-minimum="<?=(float)$coupon['pedido_minimo']?>" data-type="<?=h($coupon['tipo'])?>" data-reason="<?=h($reason)?>" data-selected="<?=$selected?'1':'0'?>">
+                                        <div><strong><?=h($coupon['titulo'])?></strong><small><?=h($coupon['codigo'])?></small></div>
+                                        <p data-coupon-status role="status"><?=h($reason)?></p>
+                                        <?php if($loggedIn&&!$selected):?>
+                                            <form method="post">
+                                                <input type="hidden" name="csrf" value="<?=h($csrfToken)?>">
+                                                <input type="hidden" name="apply_coupon" value="1">
+                                                <input type="hidden" name="coupon_code" value="<?=h($coupon['codigo'])?>">
+                                                <button type="submit" aria-label="Aplicar <?=h($coupon['codigo'])?>" disabled>Aplicar</button>
+                                            </form>
+                                        <?php endif;?>
+                                    </li>
+                                <?php endforeach;?>
+                            </ul>
+                        <?php endif;?>
+                    </details>
                 </section>
-                <dl><div><dt>Itens</dt><dd id="cart-item-count">0</dd></div><div><dt>Subtotal</dt><dd id="cart-subtotal">R$ 0,00</dd></div><div><dt>Frete</dt><dd id="cart-shipping">—</dd></div><div id="cart-discount-row" hidden><dt>Desconto</dt><dd id="cart-discount">− R$ 0,00</dd></div></dl>
+                <dl><div><dt>Itens</dt><dd id="cart-item-count">0</dd></div><div><dt>Subtotal</dt><dd id="cart-subtotal">R$ 0,00</dd></div><div><dt>Frete</dt><dd id="cart-shipping">—</dd></div><div id="cart-discount-row" hidden><dt id="cart-discount-label">Desconto</dt><dd id="cart-discount">− R$ 0,00</dd></div></dl>
                 <div class="cart-total"><strong>Total</strong><strong id="cart-total">R$ 0,00</strong></div>
                 <p class="cart-shipping-note" id="cart-shipping-note">Digite um CEP válido e escolha a modalidade para ver o total.</p>
                 <a class="button cart-checkout-button is-disabled" id="cart-checkout" aria-disabled="true" href="/cliente/checkout.php">Prosseguir para pagamentos</a>
@@ -194,6 +206,7 @@ $csrfToken=csrf();
     </div>
 </main>
 
+<?php require __DIR__.'/../includes/reviews.php'; ?>
 <section class="cart-newsletter" id="newsletter" aria-labelledby="newsletter-title"><div class="container"><p class="cart-newsletter-kicker">Nossa Newsletter</p><h2 id="newsletter-title">Inscreva-se em nossa Newsletter<br>para receber ofertas exclusivas</h2><p class="cart-newsletter-copy">Receba novidades, descontos e ofertas do Supermercado Alvorada diretamente no seu e-mail.</p><?php if($newsletterMessage):?><p class="cart-newsletter-status" role="status"><?=h($newsletterMessage)?></p><?php endif;?><form class="cart-newsletter-form" method="post"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="newsletter_signup" value="1"><label class="sr-only" for="newsletter-email">Seu e-mail</label><input id="newsletter-email" name="newsletter_email" type="email" maxlength="190" autocomplete="email" placeholder="Digite seu e-mail" required><button type="submit">Inscrever-se</button></form></div></section>
 
 <?php require __DIR__.'/../includes/favorites-dialog.php'; ?><?php require __DIR__.'/../includes/site-footer.php'; ?>
@@ -210,11 +223,52 @@ const serverShippingMode=<?=json_encode($shippingMode)?>;
 let cart=<?= $storedCustomerCart===null?"JSON.parse(localStorage.getItem(cartStorageKey)||'[]')":json_encode($storedCustomerCart,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE) ?>;
 const customerStateCsrf=<?=json_encode($csrfToken)?>;
 let customerStateTimer=null;
-function syncCustomerState(){if(!customerStateCsrf)return;clearTimeout(customerStateTimer);customerStateTimer=setTimeout(()=>{let location=null;try{location=JSON.parse(localStorage.getItem('alvorada-delivery-location')||'null')}catch{}fetch('/api/cliente_estado.php',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':customerStateCsrf},body:JSON.stringify({cart,location})}).catch(()=>{});},180);}
+function saveCustomerCart(){
+    clearTimeout(customerStateTimer);
+    customerStateTimer=null;
+    let location=null;
+    try{location=JSON.parse(localStorage.getItem('alvorada-delivery-location')||'null')}catch{}
+    return fetch('/api/cliente_estado.php',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json','X-CSRF-Token':customerStateCsrf},body:JSON.stringify({cart,location})}).catch(()=>{});
+}
+function syncCustomerState(){
+    if(!customerStateCsrf)return;
+    clearTimeout(customerStateTimer);
+    customerStateTimer=setTimeout(saveCustomerCart,180);
+}
+window.addEventListener('pagehide',()=>{if(customerStateTimer!==null)saveCustomerCart();});
 let delivery=null;
 try{delivery=JSON.parse(localStorage.getItem(deliveryStorageKey)||'null')}catch{}
 if(!delivery&&serverShippingOptions&&serverShippingMode){delivery={cep:serverShippingOptions.cep,mode:serverShippingMode,fee:Number(serverShippingOptions[serverShippingMode]),rates:serverShippingOptions,schedule:serverShippingOptions.agendamento,deliveryAvailable:serverShippingOptions.entrega_disponivel!==false};}
 const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const couponChoices=document.querySelectorAll('[data-cart-coupon]');
+const appliedCouponStatus=document.querySelector('#cart-applied-coupon-status');
+
+function updateCouponChoices(subtotal, empty, deliveryReady, deliveryFee){
+    for(const choice of couponChoices){
+        const missing=Math.round((Number(choice.dataset.minimum)-subtotal)*100)/100;
+        const reasons=choice.dataset.reason?[choice.dataset.reason]:[];
+        if(!reasons.length){
+            if(missing>0)reasons.push('Faltam '+money(missing)+' em produtos.');
+            else if(empty)reasons.push('Adicione um produto ao carrinho.');
+            if(choice.dataset.type==='frete_gratis'){
+                if(!deliveryReady)reasons.push('Calcule o frete e escolha uma entrega.');
+                else if(deliveryFee<=0)reasons.push('Escolha uma modalidade de entrega com frete.');
+            }
+        }
+        const unavailable=reasons.length>0;
+        const selected=choice.dataset.selected==='1';
+        const status=choice.querySelector('[data-coupon-status]');
+        const message=unavailable?reasons.join(' '):(selected?'Aplicado':'Disponível');
+        if(status.textContent!==message)status.textContent=message;
+        choice.classList.toggle('is-unavailable',unavailable);
+        const button=choice.querySelector('button');
+        if(button)button.disabled=unavailable;
+        if(selected&&appliedCouponStatus){
+            appliedCouponStatus.hidden=!unavailable;
+            appliedCouponStatus.textContent=unavailable?message:'';
+        }
+    }
+}
 const cepInput=document.querySelector('#cart-cep');
 const cepStatus=document.querySelector('#cart-cep-status');
 const deliveryOptionsPanel=document.querySelector('#cart-delivery-options');
@@ -355,10 +409,16 @@ function renderCart(){
     document.querySelector('#cart-subtotal').textContent=money(subtotal);
     const deliveryReady=Boolean(delivery&&delivery.cep&&delivery.mode&&Number.isFinite(Number(delivery.fee)));
     const deliveryFee=deliveryReady?Number(delivery.fee):0;
+    subtotal=Math.round(subtotal*100)/100;
+    updateCouponChoices(subtotal,empty,deliveryReady,deliveryFee);
     const displayedFreight=deliveryReady?(delivery.mode==='retirada'?'Grátis':money(deliveryFee)):'—';
     document.querySelector('#cart-shipping').textContent=displayedFreight;
     let discount=0;
-    if(appliedCoupon&&subtotal>=appliedCoupon.minimum){discount=appliedCoupon.type==='percentual'?subtotal*appliedCoupon.value/100:appliedCoupon.value;discount=Math.min(discount,subtotal);}
+    const freeShipping=appliedCoupon?.type==='frete_gratis';
+    if(!empty&&appliedCoupon&&subtotal>=appliedCoupon.minimum){
+        discount=freeShipping?deliveryFee:Math.min(subtotal,appliedCoupon.type==='percentual'?subtotal*appliedCoupon.value/100:appliedCoupon.value);
+    }
+    document.querySelector('#cart-discount-label').textContent=freeShipping?'Desconto no frete':'Desconto';
     const discountRow=document.querySelector('#cart-discount-row');
     discountRow.hidden=discount<=0;
     document.querySelector('#cart-discount').textContent='− '+money(discount);
@@ -368,8 +428,8 @@ function renderCart(){
     document.querySelector('#cart-checkout').setAttribute('aria-disabled',String(checkoutDisabled));
     document.querySelector('#cart-checkout').classList.toggle('is-disabled',checkoutDisabled);
     cartShippingNote.textContent=deliveryReady?`Entrega: ${delivery.mode==='expressa'?'expressa':delivery.mode==='agendada'?'agendada':'retirada na loja'} · CEP ${delivery.cep.slice(0,5)}-${delivery.cep.slice(5)}.${delivery.mode==='agendada'&&delivery.scheduleDate&&delivery.scheduleSlot?' Data: '+delivery.scheduleDate.split('-').reverse().join('/')+' · '+delivery.scheduleSlot+'.':''}`:'Digite um CEP válido e escolha a modalidade para ver o total.';
-    document.querySelectorAll('[data-cart-count]').forEach(badge=>badge.textContent=String(cart.reduce((sum,item)=>sum+(Number(item.qty)||0),0)));
     localStorage.setItem(cartStorageKey,JSON.stringify(cart));
+    window.dispatchEvent(new Event('alvorada-cart-updated'));
     syncCustomerState();
 }
 document.querySelector('#clear-cart').addEventListener('click',()=>{cart=[];renderCart();});
@@ -385,15 +445,13 @@ document.querySelector('#cart-checkout').addEventListener('click',async event=>{
     if(!cart.length){document.querySelector('#cart-empty').scrollIntoView({behavior:'smooth',block:'center'});return;}
     if(!delivery?.cep){showCepError('Informe e valide seu CEP antes de prosseguir.');return;}
     if(['agendada','retirada'].includes(delivery.mode)&&(!delivery.scheduleDate||!delivery.scheduleSlot)){schedulePicker.hidden=false;scheduleStatus.textContent=delivery.mode==='retirada'?'Selecione uma data e um horário para retirar seu pedido.':'Selecione uma data e um horário para a entrega agendada.';schedulePicker.scrollIntoView({behavior:'smooth',block:'center'});return;}
-    try{await persistDelivery(delivery.mode,delivery.scheduleDate||'',delivery.scheduleSlot||'');window.location.href='/cliente/checkout.php';}
+    try{
+        await persistDelivery(delivery.mode,delivery.scheduleDate||'',delivery.scheduleSlot||'');
+        if(customerStateTimer!==null)await saveCustomerCart();
+        window.location.href='/cliente/checkout.php';
+    }
     catch(error){showCepError(error.message);}
 });
-const categoryToggle=document.querySelector('[data-cart-category-toggle]');
-const categoryMenu=document.querySelector('#cart-category-menu');
-const closeCategoryMenu=()=>{categoryToggle.setAttribute('aria-expanded','false');categoryMenu.hidden=true;};
-categoryToggle.addEventListener('click',()=>{const open=categoryToggle.getAttribute('aria-expanded')!=='true';categoryToggle.setAttribute('aria-expanded',String(open));categoryMenu.hidden=!open;});
-document.addEventListener('click',event=>{if(!event.target.closest('.cart-category-bar'))closeCategoryMenu();});
-document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCategoryMenu();});
 renderCart();
 if(delivery){const selectedMode=document.querySelector(`[name="cart-delivery-mode"][value="${delivery.mode}"]`);if(selectedMode)selectedMode.checked=true;updateSchedulePicker();}
 if(delivery?.cep){cepInput.value=delivery.cep.slice(0,5)+'-'+delivery.cep.slice(5);lookupCep();}

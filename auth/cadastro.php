@@ -2,7 +2,7 @@
 require_once __DIR__.'/../config/conexao.php';
 $erro='';
 $returnTarget=(string)($_POST['return_to']??$_GET['voltar']??'');
-$returnTo=in_array($returnTarget,['checkout','cupons'],true)?$returnTarget:'';
+$returnTo=in_array($returnTarget,['checkout','cupons','carrinho'],true)?$returnTarget:'';
 if($_SERVER['REQUEST_METHOD']==='POST'){
     validarCsrf();
     $nome=trim($_POST['nome']??'');
@@ -15,7 +15,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $q=db()->prepare("INSERT INTO usuarios(nome,email,senha,perfil,telefone) VALUES(?,?,?,'cliente',?)");
             $q->execute([$nome,$email,password_hash($senha,PASSWORD_DEFAULT),trim($_POST['telefone']??'')]);
             $_SESSION['usuario']=['id_usuario'=>(int)db()->lastInsertId(),'nome'=>$nome,'email'=>$email,'perfil'=>'cliente'];
-            header('Location: '.($returnTo==='checkout'?'/cliente/checkout.php':($returnTo==='cupons'?'../cupons.php':'/cliente/perfil.php')));
+            header('Location: '.match($returnTo){
+                'checkout'=>'/cliente/checkout.php',
+                'cupons'=>'/cupons.php',
+                'carrinho'=>'/cliente/carrinho.php?cupons=1#cupons',
+                default=>'/cliente/perfil.php',
+            });
             exit;
         }catch(PDOException $e){
             $erro=$e->getCode()==='23000'?'Este e-mail já está cadastrado.':'Não foi possível criar a conta.';

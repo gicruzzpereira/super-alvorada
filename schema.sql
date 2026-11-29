@@ -6,7 +6,7 @@ CREATE TABLE usuarios(id_usuario INT AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(100
 CREATE TABLE enderecos(id_endereco INT AUTO_INCREMENT PRIMARY KEY,id_usuario INT NOT NULL,logradouro VARCHAR(150) NOT NULL,numero VARCHAR(20) NOT NULL,bairro VARCHAR(80) NOT NULL,cidade VARCHAR(80) NOT NULL,cep VARCHAR(10) NOT NULL,atendido TINYINT(1) DEFAULT 1,FOREIGN KEY(id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE) ENGINE=InnoDB;
 CREATE TABLE categorias(id_categoria INT AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(50) NOT NULL,slug VARCHAR(50) NOT NULL UNIQUE,imagem_url VARCHAR(255) NULL) ENGINE=InnoDB;
 CREATE TABLE produtos(id_produto INT AUTO_INCREMENT PRIMARY KEY,id_categoria INT NOT NULL,nome VARCHAR(100) NOT NULL,descricao VARCHAR(255) NULL,tipo_medida ENUM('UN','KG') NOT NULL DEFAULT 'UN',preco_unitario DECIMAL(10,2) NOT NULL,estoque_qtd DECIMAL(10,3) NOT NULL,imagem_url VARCHAR(255),destaque TINYINT(1) DEFAULT 0,ativo TINYINT(1) DEFAULT 1,FOREIGN KEY(id_categoria) REFERENCES categorias(id_categoria)) ENGINE=InnoDB;
-CREATE TABLE cupons(id_cupom INT AUTO_INCREMENT PRIMARY KEY,codigo VARCHAR(40) NOT NULL UNIQUE,titulo VARCHAR(100) NOT NULL,descricao VARCHAR(255) NULL,tipo ENUM('percentual','fixo') NOT NULL,valor DECIMAL(10,2) NOT NULL,pedido_minimo DECIMAL(10,2) NOT NULL DEFAULT 0,validade DATE NULL,limite_usos INT NULL,usos INT NOT NULL DEFAULT 0,ativo TINYINT(1) NOT NULL DEFAULT 1,data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB;
+CREATE TABLE cupons(id_cupom INT AUTO_INCREMENT PRIMARY KEY,codigo VARCHAR(40) NOT NULL UNIQUE,titulo VARCHAR(100) NOT NULL,descricao VARCHAR(255) NULL,tipo ENUM('percentual','fixo','frete_gratis') NOT NULL,valor DECIMAL(10,2) NOT NULL,pedido_minimo DECIMAL(10,2) NOT NULL DEFAULT 0,validade DATE NULL,limite_usos INT NULL,usos INT NOT NULL DEFAULT 0,ativo TINYINT(1) NOT NULL DEFAULT 1,data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB;
 CREATE TABLE pedidos(id_pedido INT AUTO_INCREMENT PRIMARY KEY,id_cliente INT NOT NULL,id_separador INT NULL,id_entregador INT NULL,id_endereco INT NULL,id_cupom INT NULL,valor_desconto DECIMAL(10,2) NOT NULL DEFAULT 0,status ENUM('pendente','em_separacao','aguardando_aprovacao','pronto','em_transito','entregue','cancelado','problema') DEFAULT 'pendente',valor_subtotal DECIMAL(10,2) NOT NULL,valor_frete DECIMAL(10,2) NOT NULL DEFAULT 5.00,valor_total DECIMAL(10,2) NOT NULL,metodo_pagamento ENUM('pix','cartao_credito','dinheiro_entrega') NOT NULL,modalidade_entrega ENUM('expressa','agendada','retirada') NOT NULL DEFAULT 'agendada',cep_entrega VARCHAR(9) NULL,data_entrega DATE NULL,horario_entrega VARCHAR(40) NULL,pin_entrega VARCHAR(6) NOT NULL UNIQUE,observacao_separacao TEXT,observacao_problema TEXT,data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(id_cliente) REFERENCES usuarios(id_usuario),FOREIGN KEY(id_separador) REFERENCES usuarios(id_usuario),FOREIGN KEY(id_entregador) REFERENCES usuarios(id_usuario),FOREIGN KEY(id_endereco) REFERENCES enderecos(id_endereco),FOREIGN KEY(id_cupom) REFERENCES cupons(id_cupom)) ENGINE=InnoDB;
 CREATE TABLE cupons_clientes(id_cupom_cliente INT AUTO_INCREMENT PRIMARY KEY,id_usuario INT NOT NULL,id_cupom INT NOT NULL,id_pedido INT NULL,resgatado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,usado_em TIMESTAMP NULL,UNIQUE KEY uk_cupom_cliente(id_usuario,id_cupom),FOREIGN KEY(id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE,FOREIGN KEY(id_cupom) REFERENCES cupons(id_cupom) ON DELETE CASCADE,FOREIGN KEY(id_pedido) REFERENCES pedidos(id_pedido) ON DELETE SET NULL) ENGINE=InnoDB;
 CREATE TABLE itens_pedido(id_item INT AUTO_INCREMENT PRIMARY KEY,id_pedido INT NOT NULL,id_produto INT NOT NULL,qtd_solicitada DECIMAL(10,3) NOT NULL,qtd_separada DECIMAL(10,3) NULL,preco_aplicado DECIMAL(10,2) NOT NULL,substituido_id_produto INT NULL,status_item ENUM('solicitado','separado','substituido','em_falta') DEFAULT 'solicitado',FOREIGN KEY(id_pedido) REFERENCES pedidos(id_pedido) ON DELETE CASCADE,FOREIGN KEY(id_produto) REFERENCES produtos(id_produto),FOREIGN KEY(substituido_id_produto) REFERENCES produtos(id_produto)) ENGINE=InnoDB;
@@ -149,11 +149,11 @@ UPDATE categorias SET imagem_url='/assets/images/capa-destaque-higiene.png?v=1' 
 
 INSERT INTO banners_site(titulo,texto_alternativo,imagem_url,categoria_slug,link_url,ordem,ativo) VALUES
 ('Compras entregues na sua casa','Compras entregues na sua casa pelo Supermercado Alvorada','/assets/images/alvorada-hero-novo.jpg?v=1','todos','#ofertas',1,1),
-('Terça do Hortifruti','Menos preço, mais frescor na sua mesa; hortifruti em até 30% off e entrega grátis','/assets/images/banner-hortifruti-alvorada.webp?v=1','hortifruti','#produtos',2,1),
-('Ofertas de medicamentos','Ofertas do dia em medicamentos com preços acessíveis','/assets/images/banner-farmacia-alvorada.webp?v=1','farmacia','#produtos',3,1),
-('Dia do pão','Pães, bolos e salgados com ótimos preços','/assets/images/banner-dia-do-pao.jpg?v=1','padaria','#produtos',4,1),
-('Ofertas de churrasco','Ofertas para você acender a brasa; melhores cortes','/assets/images/banner-churrasco.jpg?v=1','acougue','#produtos',5,1),
-('Saldão de ração','Saldão de ração para pets com até 50% de desconto','/assets/images/banner-saldao-pet.jpg?v=1','pets','#produtos',6,1),
+('Terça do Hortifruti','Menos preço, mais frescor na sua mesa; hortifruti em até 30% off e entrega grátis','/assets/images/banner-hortifruti-alvorada.webp?v=1','hortifruti','/categoria.php?slug=hortifruti',2,1),
+('Ofertas de medicamentos','Ofertas do dia em medicamentos com preços acessíveis','/assets/images/banner-farmacia-alvorada.webp?v=1','farmacia','/categoria.php?slug=farmacia',3,1),
+('Dia do pão','Pães, bolos e salgados com ótimos preços','/assets/images/banner-dia-do-pao.jpg?v=1','padaria','/categoria.php?slug=padaria',4,1),
+('Ofertas de churrasco','Ofertas para você acender a brasa; melhores cortes','/assets/images/banner-churrasco.jpg?v=1','acougue','/categoria.php?slug=acougue',5,1),
+('Saldão de ração','Saldão de ração para pets com até 50% de desconto','/assets/images/banner-saldao-pet.jpg?v=1','pets','/categoria.php?slug=pets',6,1),
 ('Preço baixo','Preço baixo no Supermercado Alvorada','/assets/images/banner-preco-baixo.jpg?v=1','mercearia-graos','#produtos',7,1),
 ('Cupons diários','Banner de cupons diários do Supermercado Alvorada. Acesse a página de cupons e resgate descontos.','/assets/images/banner-cupons-diarios.jpg','todos','/cupons.php',8,1)
 ON DUPLICATE KEY UPDATE titulo=VALUES(titulo),texto_alternativo=VALUES(texto_alternativo),imagem_url=VALUES(imagem_url),categoria_slug=VALUES(categoria_slug),link_url=VALUES(link_url),ordem=VALUES(ordem),ativo=VALUES(ativo);
@@ -806,3 +806,37 @@ WHERE c.slug = 'higiene-perfumaria'
       WHERE existente.id_categoria = c.id_categoria AND existente.nome = p.nome
   );
 
+
+-- Ofertas iniciais editáveis pelo painel administrativo.
+INSERT INTO cupons (codigo,titulo,descricao,tipo,valor,pedido_minimo,validade,limite_usos)
+VALUES
+    ('ALVORADA5','R$ 5 de desconto','R$ 5 de desconto nos produtos em compras a partir de R$ 60.','fixo',5.00,60.00,DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY),200),
+    ('ALVORADA10','10% de desconto','10% de desconto nos produtos em compras a partir de R$ 120.','percentual',10.00,120.00,DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY),100),
+    ('COMPRA15','R$ 15 de desconto','R$ 15 de desconto nos produtos em compras a partir de R$ 180.','fixo',15.00,180.00,DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY),100)
+ON DUPLICATE KEY UPDATE id_cupom=id_cupom;
+
+INSERT INTO cupons (codigo,titulo,descricao,tipo,valor,pedido_minimo,validade,limite_usos)
+VALUES
+    ('FRETEGRATIS100','Frete grátis a partir de R$ 100','Frete grátis em entregas agendadas ou expressas em compras a partir de R$ 100.','frete_gratis',0.00,100.00,DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY),NULL),
+    ('FRETEGRATIS50','Frete grátis sem pedido mínimo','Frete grátis em entregas agendadas ou expressas. Oferta com disponibilidade limitada.','frete_gratis',0.00,0.00,DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY),1)
+ON DUPLICATE KEY UPDATE id_cupom=id_cupom;
+
+ALTER TABLE itens_encarte_site ADD COLUMN id_produto INT NULL,
+  ADD CONSTRAINT fk_encarte_produto FOREIGN KEY (id_produto) REFERENCES produtos(id_produto) ON DELETE SET NULL;
+
+INSERT INTO produtos (id_categoria,nome,descricao,tipo_medida,preco_unitario,estoque_qtd,ativo)
+SELECT c.id_categoria,LEFT(e.nome,100),CONCAT('Produto do encarte (',e.slug,')'),e.tipo_medida,e.preco,20,1
+FROM itens_encarte_site e
+JOIN categorias c ON c.slug=CASE
+    WHEN e.slug IN ('multiuso-limpeza-500ml','lava-roupas-liquido-3l') THEN 'limpeza'
+    WHEN e.slug='papel-higienico-folha-dupla-12' THEN 'higiene-perfumaria'
+    WHEN e.slug='pao-frances-500g' THEN 'padaria'
+    WHEN e.slug IN ('leite-po-integral-400g','leite-condensado-395g') THEN 'frios-laticinios'
+    ELSE 'mercearia-graos' END
+WHERE e.ativo=1 AND NOT EXISTS (
+    SELECT 1 FROM produtos p WHERE p.nome=e.nome AND p.tipo_medida=e.tipo_medida
+);
+
+UPDATE itens_encarte_site e
+SET e.id_produto=(SELECT MIN(p.id_produto) FROM produtos p WHERE p.nome=e.nome AND p.tipo_medida=e.tipo_medida)
+WHERE e.id_produto IS NULL AND e.ativo=1;

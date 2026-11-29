@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/../config/conexao.php';
 require_once __DIR__.'/../config/entrega.php';
+require_once __DIR__.'/../config/senha.php';
 verificarAcesso('cliente');
 $id=(int)$_SESSION['usuario']['id_usuario'];
 $pdo=db();
@@ -42,11 +43,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             }
             $msg='Foto de perfil atualizada.';$activeSection='perfil';
         }elseif($action==='senha'){
-            $q=$pdo->prepare('SELECT senha FROM usuarios WHERE id_usuario=?');$q->execute([$id]);$hash=$q->fetchColumn();
-            $current=$_POST['senha_atual']??'';$new=$_POST['senha_nova']??'';$confirm=$_POST['senha_confirmacao']??'';
-            if(!$hash||!password_verify($current,$hash))throw new RuntimeException('A senha atual não confere.');
-            if(strlen($new)<8||$new!==$confirm)throw new RuntimeException('A nova senha deve ter pelo menos 8 caracteres e as confirmações precisam ser iguais.');
-            $pdo->prepare('UPDATE usuarios SET senha=? WHERE id_usuario=?')->execute([password_hash($new,PASSWORD_DEFAULT),$id]);
+            alterarSenhaDaConta($pdo,$id,$_POST);
             $msg='Senha alterada com sucesso.';$activeSection='configuracoes';
         }elseif($action==='aprovacao'){
             $item=(int)($_POST['item']??0);$approved=($_POST['resposta']??'')==='aprovar';
@@ -80,7 +77,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($q->rowCount()&&$couponId){$pdo->prepare('UPDATE cupons_clientes SET id_pedido=NULL,usado_em=NULL WHERE id_usuario=? AND id_cupom=? AND id_pedido=?')->execute([$id,(int)$couponId,$orderId]);$pdo->prepare('UPDATE cupons SET usos=GREATEST(usos-1,0) WHERE id_cupom=?')->execute([(int)$couponId]);}
             $msg=$q->rowCount()?'Pedido cancelado.':'Só é possível cancelar pedidos pendentes.';$activeSection='pedidos';
         }
-    }catch(Throwable $e){$error=$e instanceof RuntimeException?$e->getMessage():'Não foi possível salvar as alterações. Verifique se o e-mail já está sendo usado.';$activeSection=$action==='senha'?'configuracoes':($action==='aprovacao'?'aprovacoes':'perfil');}
+    }catch(Throwable $e){
+        $error=$action==='senha'
+            ? ($e instanceof DomainException?$e->getMessage():'Não foi possível alterar a senha. Tente novamente.')
+            : ($e instanceof RuntimeException?$e->getMessage():'Não foi possível salvar as alterações. Verifique se o e-mail já está sendo usado.');
+        $activeSection=$action==='senha'?'configuracoes':($action==='aprovacao'?'aprovacoes':'perfil');
+    }
 }
 
 $q=$pdo->prepare('SELECT id_usuario,nome,email,telefone,data_nascimento,foto_perfil,data_cadastro FROM usuarios WHERE id_usuario=?');$q->execute([$id]);$customer=$q->fetch();
@@ -98,9 +100,10 @@ $countOrders=count($orders);$countApprovals=count($approvals);$countAddresses=co
 function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($date)):'—';}
 ?>
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meu perfil · Alvorada</title><link rel="stylesheet" href="/assets/css/style.css?v=63"></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meu perfil · Alvorada</title><link rel="stylesheet" href="/assets/css/style.css?v=82"><link rel="stylesheet" href="/assets/css/order-cards.css?v=2"></head>
 <body class="profile-body">
 <div class="profile-app">
+    <div class="profile-sidebar-column">
     <aside class="profile-sidebar">
         <a href="/" class="profile-logo"><img src="/assets/images/alvorada-logo.png?v=1" alt="Supermercado Alvorada"></a>
         <nav class="profile-nav" aria-label="Área do cliente">
@@ -115,6 +118,7 @@ function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($
         </nav>
         <a class="profile-back-store" href="/">← Voltar à loja</a>
     </aside>
+    </div>
     <main class="profile-main">
         <header class="profile-topbar"><div><span>ÁREA DO CLIENTE</span><h1>Meu Perfil</h1></div><a href="#pedidos" class="profile-search-link">Acompanhar pedidos <span>→</span></a></header>
         <?php if($msg):?><div class="notice success" role="status"><?=h($msg)?></div><?php endif;?>
@@ -136,7 +140,7 @@ function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($
                     <form method="post" class="profile-form"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="perfil"><label>Nome completo<input name="nome" maxlength="100" autocomplete="name" value="<?=h($customer['nome'])?>" required></label><label>E-mail<input name="email" type="email" autocomplete="email" value="<?=h($customer['email'])?>" required></label><label>Telefone / WhatsApp<input name="telefone" type="tel" maxlength="20" autocomplete="tel" value="<?=h($customer['telefone']??'')?>" placeholder="(11) 99999-9999"></label><label>Data de nascimento<input name="data_nascimento" type="date" autocomplete="bday" max="<?=date('Y-m-d')?>" value="<?=h($customer['data_nascimento']??'')?>"></label><button class="profile-primary-button" type="submit">Salvar alterações</button></form>
                 </section>
                 <section class="profile-card profile-section" id="pedidos"><div class="profile-section-heading"><div><span class="profile-eyebrow">ACOMPANHAMENTO</span><h2>Meus pedidos</h2></div><a href="/cliente/pedidos.php">Abrir acompanhamento →</a></div>
-                    <?php if(!$orders):?><div class="profile-empty"><span>▤</span><strong>Você ainda não tem pedidos</strong><p>Seus pedidos aparecerão aqui depois da primeira compra.</p><a href="/">Explorar produtos</a></div><?php else:?><div class="profile-order-list"><?php foreach(array_slice($orders,0,6) as $order):?><article class="profile-order"><span class="profile-order-icon">▤</span><span class="profile-order-info"><strong>Pedido #<?=$order['id_pedido']?></strong><small><?=profileDate($order['data_criacao'])?> · <?=h(str_replace('_',' ',$order['status']))?></small><small><?=h($order['logradouro'].' '.$order['numero'].', '.$order['cidade'])?></small></span><strong class="profile-order-total"><?=dinheiro((float)$order['valor_total'])?></strong><?php if(($order['modalidade_entrega']??'')==='retirada'&&$order['status']==='pronto'):?><span class="profile-order-pin">Código de retirada: <?=h($order['pin_entrega'])?></span><?php elseif($order['status']==='pendente'):?><form method="post" onsubmit="return confirm('Cancelar este pedido?')"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="cancelar"><input type="hidden" name="pedido" value="<?=$order['id_pedido']?>"><button class="profile-cancel-order">Cancelar</button></form><?php elseif($order['status']==='em_transito'):?><span class="profile-order-pin">PIN <?=$order['pin_entrega']?></span><?php endif;?></article><?php endforeach;?></div><?php endif;?>
+                    <?php if(!$orders):?><div class="profile-empty"><span>▤</span><strong>Você ainda não tem pedidos</strong><p>Seus pedidos aparecerão aqui depois da primeira compra.</p><a href="/">Explorar produtos</a></div><?php else:?><?php $orderCards=array_slice($orders,0,6); require __DIR__.'/../includes/order-cards.php'; ?><?php endif;?>
                 </section>
                 <section class="profile-card profile-section" id="aprovacoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">PRECISAMOS DA SUA RESPOSTA</span><h2>Aprovações pendentes</h2></div><span class="profile-count"><?=$countApprovals?></span></div>
                     <?php if(!$approvals):?><div class="profile-empty compact"><span>✓</span><strong>Nenhuma aprovação pendente</strong><p>Avisaremos quando precisarmos confirmar uma substituição.</p></div><?php else:foreach($approvals as $line):?><div class="profile-approval"><div><strong>Pedido #<?=$line['id_pedido']?> · <?=h($line['produto'])?></strong><p>Solicitado: <?=$line['qtd_solicitada']?> · Separado: <?=$line['qtd_separada']??'—'?></p></div><form method="post" class="profile-approval-actions"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="aprovacao"><input type="hidden" name="item" value="<?=$line['id_item']?>"><button name="resposta" value="aprovar">Aprovar</button><button class="is-secondary" name="resposta" value="recusar">Recusar</button></form></div><?php endforeach;endif;?>
@@ -149,12 +153,12 @@ function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($
             <div class="profile-column profile-column-side">
                 <section class="profile-card profile-side-card profile-coupons" id="cupons"><span class="profile-eyebrow">VANTAGENS ALVORADA</span><h2>Cupons & Fidelidade</h2><div class="profile-loyalty-summary"><span class="profile-loyalty-mark">✦</span><div><strong><?=$completedPurchases?> compras concluídas</strong><small>Compras entregues pelo site</small></div></div>
                     <details class="profile-coupon-add"><summary>Adicionar cupom</summary><form method="post" class="profile-coupon-form"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="resgatar_cupom"><label for="codigo-cupom">Código do cupom</label><div><input id="codigo-cupom" name="codigo_cupom" maxlength="40" placeholder="Ex.: ALVORADA10" required><button type="submit">Adicionar</button></div></form></details>
-                    <h3>Meus cupons</h3><?php if(!$myCoupons):?><p class="profile-muted-text">Você ainda não adicionou cupons.</p><?php else:?><div class="profile-coupon-list"><?php foreach($myCoupons as $coupon):$couponExpired=!(int)$coupon['ativo']||($coupon['validade']&&$coupon['validade']<date('Y-m-d'))||($coupon['limite_usos']!==null&&(int)$coupon['usos']>=(int)$coupon['limite_usos']);?><article class="profile-coupon-item"><div><strong><?=h($coupon['codigo'])?></strong><span><?=h($coupon['titulo'])?> · <?=$coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])?> de desconto</span><?php if($coupon['validade']):?><small>Válido até <?=profileDate($coupon['validade'])?></small><?php endif;?></div><b class="<?=$coupon['usado_em']?'is-used':($couponExpired?'is-expired':'')?>"><?=$coupon['usado_em']?'Usado':($couponExpired?'Expirado':'Disponível')?></b></article><?php endforeach;?></div><?php endif;?>
-                    <details class="profile-coupon-available"><summary>Ver cupons disponíveis (<?=count($availableCoupons)?>)</summary><?php if(!$availableCoupons):?><p class="profile-muted-text">Não há novos cupons disponíveis no momento.</p><?php else:?><div class="profile-coupon-list"><?php foreach($availableCoupons as $coupon):?><article class="profile-coupon-item"><div><strong><?=h($coupon['codigo'])?></strong><span><?=h($coupon['titulo'])?> · <?=$coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])?> de desconto</span><small><?=h($coupon['descricao']?:'Adicione este cupom e use no checkout.')?><?php if((float)$coupon['pedido_minimo']>0):?> · Pedido mínimo <?=dinheiro((float)$coupon['pedido_minimo'])?><?php endif;?></small></div><form method="post"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="resgatar_cupom"><input type="hidden" name="codigo_cupom" value="<?=h($coupon['codigo'])?>"><button type="submit">Adicionar</button></form></article><?php endforeach;?></div><?php endif;?></details>
+                    <h3>Meus cupons</h3><?php if(!$myCoupons):?><p class="profile-muted-text">Você ainda não adicionou cupons.</p><?php else:?><div class="profile-coupon-list"><?php foreach($myCoupons as $coupon):$couponExpired=!(int)$coupon['ativo']||($coupon['validade']&&$coupon['validade']<date('Y-m-d'))||($coupon['limite_usos']!==null&&(int)$coupon['usos']>=(int)$coupon['limite_usos']);?><article class="profile-coupon-item"><div><strong><?=h($coupon['codigo'])?></strong><span><?=h($coupon['titulo'])?> · <?=$coupon['tipo']==='frete_gratis'?'Frete grátis':(($coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])).' de desconto')?></span><?php if($coupon['validade']):?><small>Válido até <?=profileDate($coupon['validade'])?></small><?php endif;?></div><b class="<?=$coupon['usado_em']?'is-used':($couponExpired?'is-expired':'')?>"><?=$coupon['usado_em']?'Usado':($couponExpired?'Expirado':'Disponível')?></b></article><?php endforeach;?></div><?php endif;?>
+                    <details class="profile-coupon-available"><summary>Ver cupons disponíveis (<?=count($availableCoupons)?>)</summary><?php if(!$availableCoupons):?><p class="profile-muted-text">Não há novos cupons disponíveis no momento.</p><?php else:?><div class="profile-coupon-list"><?php foreach($availableCoupons as $coupon):?><article class="profile-coupon-item"><div><strong><?=h($coupon['codigo'])?></strong><span><?=h($coupon['titulo'])?> · <?=$coupon['tipo']==='frete_gratis'?'Frete grátis':(($coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])).' de desconto')?></span><small><?=h($coupon['descricao']?:'Adicione este cupom e use no checkout.')?><?php if((float)$coupon['pedido_minimo']>0):?> · Pedido mínimo <?=dinheiro((float)$coupon['pedido_minimo'])?><?php endif;?></small></div><form method="post"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="resgatar_cupom"><input type="hidden" name="codigo_cupom" value="<?=h($coupon['codigo'])?>"><button type="submit">Adicionar</button></form></article><?php endforeach;?></div><?php endif;?></details>
                 </section>
                 <section class="profile-card profile-side-card" id="entregas"><span class="profile-eyebrow">LOGÍSTICA</span><h2>Entregas</h2><div class="profile-mini-stat"><?=$deliveries?><span> pedidos em rota ou prontos</span></div><p>O agendamento de entregas ainda não está habilitado. Acompanhe o andamento em Meus Pedidos.</p><a href="#pedidos">Ver pedidos →</a></section>
                 <section class="profile-card profile-section profile-notifications" id="notificacoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">ATUALIZAÇÕES</span><h2>Notificações</h2></div></div><?php if(!$notificationOrders):?><p class="profile-muted-text">Você não tem notificações no momento.</p><?php else:foreach(array_slice($notificationOrders,0,5) as $order):?><div class="profile-notification"><span class="profile-notification-dot"></span><div><strong>Pedido #<?=$order['id_pedido']?> · <?=h(str_replace('_',' ',$order['status']))?></strong><small><?=profileDate($order['data_criacao'])?> · <?=dinheiro((float)$order['valor_total'])?></small></div></div><?php endforeach;endif;?></section>
-                <section class="profile-card profile-section" id="configuracoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">SEGURANÇA</span><h2>Alterar senha</h2></div></div><form method="post" class="profile-form"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="senha"><label>Senha atual<input type="password" name="senha_atual" autocomplete="current-password" required></label><label>Nova senha<input type="password" name="senha_nova" minlength="8" autocomplete="new-password" required></label><label>Confirme a nova senha<input type="password" name="senha_confirmacao" minlength="8" autocomplete="new-password" required></label><button class="profile-primary-button" type="submit">Atualizar senha</button></form></section>
+                <?php require __DIR__.'/../includes/form-alterar-senha.php'; ?>
             </div>
         </div>
     </main>

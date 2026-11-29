@@ -452,3 +452,65 @@ body:has(> .site-footer)>main,body:has(> .site-footer)>.profile-app{flex:1 0 aut
 .promo-card[data-category='hortifruti']{background:linear-gradient(135deg,#f6efe2,#f3e6cf)}.promo-card[data-category='mercearia-graos']{background:linear-gradient(135deg,#f8e9bf,#f6dda0)}.promo-card[data-category='padaria']{background:linear-gradient(135deg,#f0e1cd,#e7d1b5)}
 
 .promo-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:18px}.promo-card{min-height:310px;padding:25px 24px;border-radius:19px}.promo-copy{max-width:100%;gap:5px}.promo-copy small{font-size:.93rem}.promo-copy strong{font-size:clamp(1.35rem,2.1vw,1.9rem);white-space:normal}.promo-copy>span{max-width:100%;font-size:1.02rem}.promo-copy b{margin-top:9px;padding:9px 15px;font-size:.77rem}.promo-card img{right:0;bottom:0;width:68%;height:46%;object-fit:contain;mix-blend-mode:multiply}.promo-pantry img{width:62%;height:43%}.promo-bakery img{width:66%;height:46%}.promo-card[data-category='hortifruti']{background:linear-gradient(135deg,#f6efe2,#f3e6cf)}.promo-card[data-category='mercearia-graos']{background:linear-gradient(135deg,#f8e9bf,#f6dda0)}.promo-card[data-category='padaria']{background:linear-gradient(135deg,#f0e1cd,#e7d1b5)}@media(max-width:850px){.promo-grid{gap:11px}.promo-card{min-height:255px;padding:18px 15px}.promo-copy small{font-size:.76rem}.promo-copy strong{font-size:1.3rem}.promo-copy>span{font-size:.83rem}.promo-copy b{font-size:.68rem;padding:8px 11px}.promo-card img{width:72%;height:42%}}@media(max-width:600px){.promo-grid{grid-template-columns:1fr;gap:10px}.promo-card{min-height:250px;padding:21px 18px}.promo-copy{max-width:90%}.promo-copy small{font-size:.82rem}.promo-copy strong{font-size:1.55rem}.promo-copy>span{font-size:.9rem}.promo-card img{width:60%;height:47%}}
+
+[data-product-search] .autocomplete{max-height:min(50vh,360px);overflow-y:auto}
+[data-product-search] .autocomplete[hidden]{display:none}
+[data-product-search] .autocomplete a:focus-visible{background:#faf0df;outline:2px solid #945e29;outline-offset:-2px}
+.product-search-results{padding:0;list-style:none}
+.product-search-results a{display:grid;gap:2px;padding:10px 0;border-bottom:1px solid #eadcc8}
+.category-page .product[id]:target{outline:2px solid #c58c3a;outline-offset:3px}
+
+.customer-reviews{padding:clamp(34px,6vw,72px) 0;background:#f8f1e6;color:#452719}
+.customer-reviews-heading{text-align:center;margin:0 0 clamp(22px,4vw,42px)}
+.customer-reviews-heading p{margin:0 0 7px;color:#79551f;font-size:.8rem;font-weight:700;text-transform:uppercase}
+.customer-reviews-heading h2{margin:0;font:700 clamp(1.65rem,3.7vw,2.75rem)/1.12 var(--fonte-titulo,Georgia,serif)}
+.customer-reviews-grid{--reviews-columns:3;--reviews-gap:clamp(12px,2vw,24px);position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - (var(--reviews-columns) - 1)*var(--reviews-gap))/var(--reviews-columns));gap:var(--reviews-gap);overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;padding-block:4px 12px}
+.customer-review{margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:22px;padding:clamp(16px,2vw,24px);border:1px solid #eee2d2;border-radius:14px;background:#fffdf9;box-shadow:0 5px 18px #45271912}
+.customer-review blockquote{position:relative;margin:0;padding-left:26px;line-height:1.55}
+.customer-review blockquote::before{content:"“";position:absolute;left:0;top:-7px;color:#96712c;font:700 2.7rem/1 Georgia,serif}
+.customer-review blockquote p{margin:0}
+.customer-review figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.customer-review figcaption small{display:block;color:#69584c}
+.customer-review-avatar{width:46px;height:46px;flex:none;border-radius:50%;background:url('/assets/images/avaliacoes-demonstrativas.jpg') no-repeat 5.65% 75.15% / 1810.53% 1010.53%}
+.customer-review:nth-child(2) .customer-review-avatar{background-position:39.23% 75.15%}
+.customer-review:nth-child(3) .customer-review-avatar{background-position:72.85% 75.15%}
+.customer-review-rating{margin-left:auto;color:#8a6215;letter-spacing:1px;white-space:nowrap;font-size:.85rem}
+@media(max-width:900px){.customer-reviews-grid{--reviews-columns:2}}
+@media(max-width:600px){.customer-reviews-grid{--reviews-columns:1}.customer-review{gap:14px}}
+
+.customer-reviews-label{display:inline-block;margin-inline-start:5px;padding:1px 6px;border:1px solid #d9bd92;border-radius:8px;font-size:.68rem;text-transform:none}
+
+.customer-reviews-ornament{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:10px;color:#a77c34}
+.customer-reviews-ornament::before,.customer-reviews-ornament::after{content:"";width:36px;height:1px;background:currentColor}
+.customer-reviews-ornament svg{width:29px;height:26px}
+
+.customer-reviews-grid::-webkit-scrollbar{display:none}
+.customer-reviews-grid:focus-visible{outline:2px solid #a77c34;outline-offset:4px;border-radius:12px}
+.customer-review{scroll-snap-align:start}
+.customer-review-initials{display:grid;place-items:center;background:#f1e2ca;color:#5a351e;font-weight:700;font-size:.85rem}
+.customer-reviews-controls{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px}
+.customer-reviews-controls[hidden]{display:none}
+.customer-reviews-controls>button{padding:0;width:36px;height:36px;border:1px solid #d9bd92;border-radius:50%;background:#fffdf9;color:#60371f;font-size:1.4rem;line-height:1}
+.customer-reviews-controls>button:disabled{opacity:.4;cursor:default}
+.customer-reviews-pages{display:flex;align-items:center;flex-wrap:wrap;justify-content:center}
+.customer-reviews-pages button{display:grid;place-items:center;padding:0;width:24px;height:32px;background:transparent}
+.customer-reviews-pages button::before{content:"";width:11px;height:6px;border-radius:10px;background:#cbb9a3}
+.customer-reviews-pages button[aria-current]::before{width:19px;background:#74482d}
+.customer-reviews-controls button:focus-visible{outline:2px solid #895d2b;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.customer-reviews-grid{scroll-behavior:auto}}
+.cart-coupon-picker { margin-top: 8px; }
+.cart-coupon-picker summary { cursor: pointer; padding: 10px 12px; border: 1px solid #e3d8c9; border-radius: 9px; color: #62401f; font-weight: 700; }
+.cart-coupon-picker[open] summary { margin-bottom: 12px; }
+.cart-coupon-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.cart-coupon-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; padding: 10px; border: 1px solid #e3d8c9; border-radius: 9px; font-size: .8rem; }
+.cart-coupon-list small { display: block; overflow-wrap: anywhere; color: #705b45; }
+.cart-coupon-list p { grid-column: 1 / -1; grid-row: 2; margin: 0; color: #386341; }
+.cart-coupon-list .is-unavailable p { color: #805225; }
+.cart-coupon-list button { padding: 6px 8px; background: #f4e5cc; color: #62401f; border: 0; border-radius: 6px; font-weight: 700; cursor: pointer; }
+.cart-coupon-list button:disabled { background: #eee9e0; color: #6f655b; cursor: default; }
+#cart-applied-coupon-status[hidden] { display: none; }
+.profile-sidebar-column,
+.profile-sidebar,
+.profile-body > .site-footer { background: #60371f; }
+.profile-sidebar { overflow-y: auto; }
+.profile-body > .site-footer { margin-top: 0; }

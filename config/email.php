@@ -6,7 +6,7 @@ function alvoradaEmailSetting(string $key, string $default = ''): string
     static $localSettings = null;
     if ($localSettings === null) {
         $localSettings = [];
-        $file = dirname(__DIR__).'/.env.local';
+        $file = dirname(__DIR__).'/.env.local.php';
         if (is_file($file) && is_readable($file)) {
             foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
                 $line = trim($line);
@@ -58,7 +58,7 @@ function enviarEmailNewsletter(string $recipient): void
     $siteUrl = rtrim(alvoradaEmailSetting('ALVORADA_SITE_URL'), '/');
 
     if (!$host || !$username || !$password || !filter_var($from, FILTER_VALIDATE_EMAIL) || !$siteUrl || !filter_var($siteUrl, FILTER_VALIDATE_URL)) {
-        throw new RuntimeException('Configure as variáveis SMTP e ALVORADA_SITE_URL no arquivo .env.local.');
+        throw new RuntimeException('Configure as variáveis SMTP e ALVORADA_SITE_URL no arquivo .env.local.php ou no ambiente.');
     }
     if (!in_array($encryption, ['tls', 'ssl'], true) || $port < 1 || $port > 65535) {
         throw new RuntimeException('A configuração de segurança SMTP deve ser tls ou ssl e usar uma porta válida.');
@@ -92,8 +92,10 @@ function enviarEmailNewsletter(string $recipient): void
         $offersUrl = $siteUrl.'/#ofertas';
         $safeOffersUrl = htmlspecialchars($offersUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $safeFromName = '=?UTF-8?B?'.base64_encode(str_replace(["\r", "\n"], '', $fromName)).'?=';
-        $textBody = "Sua inscrição na Newsletter do Supermercado Alvorada foi confirmada.\r\n\r\nAcompanhe nossas novidades e ofertas: {$offersUrl}\r\n";
-        $htmlBody = '<!doctype html><html lang="pt-BR"><body style="margin:0;padding:32px;background:#f7f2e8;font-family:Arial,sans-serif;color:#352316"><div style="max-width:560px;margin:auto;padding:32px;background:#fff;border-radius:16px"><p style="color:#b47d28;font-weight:bold;letter-spacing:2px">SUPERMERCADO ALVORADA</p><h1 style="color:#60371f">Inscrição confirmada!</h1><p>Você receberá novidades, descontos e ofertas exclusivas do Alvorada neste e-mail.</p><p style="margin:28px 0"><a href="'.$safeOffersUrl.'" style="display:inline-block;padding:14px 22px;border-radius:28px;background:#d49a3d;color:#352316;text-decoration:none;font-weight:bold">Acessar ofertas</a></p><p style="font-size:13px;color:#78695b">Se você não solicitou esta inscrição, pode ignorar esta mensagem.</p></div></body></html>';
+        $welcome = 'Boas-vindas ao Supermercado Alvorada!';
+        $intro = 'Que bom ter você com a gente! Agora você vai receber nossas novidades, descontos e ofertas no seu e-mail.';
+        $textBody = "{$welcome}\r\n\r\n{$intro}\r\n\r\nConfira as ofertas do dia: {$offersUrl}\r\n";
+        $htmlBody = '<!doctype html><html lang="pt-BR"><body style="margin:0;padding:32px;background:#f7f2e8;font-family:Arial,sans-serif;color:#352316"><div style="max-width:560px;margin:auto;padding:32px;background:#fff;border-radius:16px"><p style="color:#b47d28;font-weight:bold;letter-spacing:2px">SUPERMERCADO ALVORADA</p><h1 style="color:#60371f">'.$welcome.'</h1><p>'.$intro.'</p><p style="margin:28px 0"><a href="'.$safeOffersUrl.'" style="display:inline-block;padding:14px 22px;border-radius:28px;background:#d49a3d;color:#352316;text-decoration:none;font-weight:bold">Acessar ofertas</a></p><p style="font-size:13px;color:#78695b">Se você não solicitou esta inscrição, pode ignorar esta mensagem.</p></div></body></html>';
         $boundary = '=_Alvorada_'.bin2hex(random_bytes(12));
         $headers = [
             'Date: '.gmdate('D, d M Y H:i:s').' +0000',

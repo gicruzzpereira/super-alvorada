@@ -5,3 +5,4 @@
 /assets/uploads/perfil/*
 *.log
 /.env.local
+/.env.local.php

@@ -5,6 +5,7 @@ $footerRoutes = [
     'separador' => '/separacao/painel.php',
     'entregador' => '/entrega/painel.php',
     'cliente' => '/cliente/perfil.php',
+    'visitante' => '/auth/alterar-senha.php',
 ];
 $footerAccountUrl = $footerRoutes[$footerRole] ?? '/auth/login.php';
 $footerOrdersUrl = match ($footerRole) {
@@ -43,7 +44,7 @@ $footerPayments = [
     'Na entrega' => ['na-entrega', 'entrega'],
 ];
 ?>
-<link rel="stylesheet" href="/assets/css/site-footer.css?v=3">
+<link rel="stylesheet" href="/assets/css/site-footer.css?v=4">
 <footer class="site-footer">
     <div class="container">
         <div class="site-footer-columns">
@@ -80,9 +81,13 @@ $footerPayments = [
         </div>
         <div class="site-footer-bottom">
             <span>© <?=date('Y')?> Supermercado Alvorada</span>
+            <?php if(empty($hasHeaderCart)):?>
+                <?php $cartButtonClass='cart-link site-footer-cart'; require __DIR__.'/cart-button.php'; unset($cartButtonClass); ?>
+            <?php endif;?>
             <?php if (!empty($showFooterFavorites)) require __DIR__.'/favorites-button.php'; ?>
         </div>
     </div>
 </footer>
 <?php if (!empty($showFooterFavorites)) require __DIR__.'/favorites-dialog.php'; ?>
 <script src="/assets/js/motion.js?v=1" defer></script>
+<script src="/assets/js/cart-count.js?v=1" defer></script>

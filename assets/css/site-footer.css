@@ -102,6 +102,16 @@
     color: inherit;
 }
 
+.site-footer-bottom .site-footer-cart {
+    margin-inline-start: auto;
+    margin-inline-end: 12px;
+    color: inherit;
+}
+
+.site-footer-bottom .site-footer-cart .cart-icon {
+    stroke: currentColor;
+}
+
 .store-info {
     max-width: 850px;
     min-height: 58vh;
