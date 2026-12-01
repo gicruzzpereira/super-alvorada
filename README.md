@@ -20,9 +20,9 @@ Opcionalmente, execute `php seed_demo.php` no terminal do XAMPP/WAMP para criar 
 |---|---|---|
 | Visitante (conta de referência) | visitante@alvorada.local | Visitante123! |
 | Cliente | cliente@alvorada.local | Cliente123! |
-| Administrador | admin@alvorada.local | Admin123! |
-| Separador | separador@alvorada.local | Separador123! |
-| Entregador | entregador@alvorada.local | Entrega123! |
+| Administrador | admin@superalvorada.com | Admin123! |
+| Separador | separador@superalvorada.com | Separador123! |
+| Entregador | entregador@superalvorada.com | Entrega123! |
 
 Visitante navega sem login; a conta de referência só existe para validar o perfil ENUM. Troque ou remova essas credenciais antes de qualquer publicação.
 

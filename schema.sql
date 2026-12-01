@@ -840,3 +840,72 @@ WHERE e.ativo=1 AND NOT EXISTS (
 UPDATE itens_encarte_site e
 SET e.id_produto=(SELECT MIN(p.id_produto) FROM produtos p WHERE p.nome=e.nome AND p.tipo_medida=e.tipo_medida)
 WHERE e.id_produto IS NULL AND e.ativo=1;
+
+UPDATE produtos p
+JOIN itens_encarte_site e ON e.id_produto = p.id_produto
+SET p.imagem_url = '/assets/images/produto-frios-leite-po-itambe.jpg'
+WHERE e.slug = 'leite-po-integral-400g';
+
+UPDATE produtos p
+JOIN categorias c ON c.id_categoria = p.id_categoria
+SET p.imagem_url = CASE p.nome
+    WHEN 'Carne moída' THEN '/assets/images/produto-acougue-patinho-moido.jpg'
+    WHEN 'Peito de frango' THEN '/assets/images/produto-acougue-peito-frango-file.jpg'
+END
+WHERE c.slug = 'acougue'
+  AND p.tipo_medida = 'KG'
+  AND p.nome IN ('Carne moída', 'Peito de frango');
+
+UPDATE produtos p
+JOIN itens_encarte_site e ON e.id_produto = p.id_produto
+SET p.imagem_url = CONCAT('/assets/images/encarte-produto-', e.slug, '.webp')
+WHERE e.slug IN (
+    'cuscuz-flocao-500g', 'acucar-cristal-1kg', 'biscoito-agua-sal-350g',
+    'cafe-torrado-moido-500g', 'arroz-branco-tipo1-5kg', 'feijao-carioca-1kg'
+);
+
+CREATE TABLE IF NOT EXISTS avisos_estoque (
+    id_usuario INT NOT NULL,
+    id_produto INT NOT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reposicao_em TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id_usuario, id_produto),
+    CONSTRAINT fk_aviso_estoque_usuario FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    CONSTRAINT fk_aviso_estoque_produto FOREIGN KEY (id_produto) REFERENCES produtos(id_produto) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TRIGGER IF NOT EXISTS registrar_reposicao_produto
+AFTER UPDATE ON produtos FOR EACH ROW
+UPDATE avisos_estoque SET reposicao_em = CURRENT_TIMESTAMP
+WHERE id_produto = NEW.id_produto AND reposicao_em IS NULL
+  AND NEW.ativo = 1 AND NEW.estoque_qtd > 0
+  AND (OLD.ativo <> 1 OR OLD.estoque_qtd <= 0);
+
+ALTER TABLE pedidos ADD COLUMN coleta_confirmada_em DATETIME NULL;
+ALTER TABLE itens_pedido ADD COLUMN preco_substituicao DECIMAL(10,2) NULL;
+
+UPDATE pedidos SET coleta_confirmada_em = CURRENT_TIMESTAMP
+WHERE modalidade_entrega <> 'retirada' AND status = 'em_transito' AND id_entregador IS NOT NULL;
+
+ALTER TABLE itens_pedido ADD COLUMN conferido TINYINT(1) NOT NULL DEFAULT 0;
+
+UPDATE itens_pedido SET conferido = 1 WHERE qtd_separada IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS recuperacoes_senha (
+    id_usuario INT PRIMARY KEY,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    senha_fingerprint CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    criado_em DATETIME NOT NULL,
+    expira_em DATETIME NOT NULL,
+    CONSTRAINT fk_recuperacoes_senha_usuario FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+ALTER TABLE newsletter_inscritos
+    ADD COLUMN boas_vindas_enviadas_em DATETIME NULL,
+    ADD COLUMN ultima_tentativa_em DATETIME NULL;
+
+CREATE TABLE IF NOT EXISTS memoria_projeto (
+    arquivo VARCHAR(120) PRIMARY KEY,
+    conteudo MEDIUMTEXT NOT NULL,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

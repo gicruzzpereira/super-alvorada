@@ -21,6 +21,13 @@ function db(): PDO {
 }
 function verificarAcesso(string|array $perfilPermitido): void {
     $permitidos = (array)$perfilPermitido;
+    if (in_array($_SESSION['usuario']['perfil'] ?? '', ['admin','separador','entregador'], true)) {
+        $query = db()->prepare('SELECT nome, email, perfil FROM usuarios WHERE id_usuario=?');
+        $query->execute([(int)$_SESSION['usuario']['id_usuario']]);
+        $conta = $query->fetch();
+        if ($conta) $_SESSION['usuario'] = array_replace($_SESSION['usuario'], $conta);
+        else unset($_SESSION['usuario']);
+    }
     if (empty($_SESSION['usuario']) || !in_array($_SESSION['usuario']['perfil'] ?? '', $permitidos, true)) {
         http_response_code(empty($_SESSION['usuario']) ? 401 : 403);
         if (empty($_SESSION['usuario'])) { header('Location: /auth/login.php'); exit; }

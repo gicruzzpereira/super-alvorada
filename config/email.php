@@ -46,7 +46,7 @@ function alvoradaSmtpCommand($socket, string $command, array $acceptedCodes): st
     return alvoradaSmtpRead($socket, $acceptedCodes);
 }
 
-function enviarEmailNewsletter(string $recipient): void
+function enviarEmailAlvorada(string $recipient, string $subject, string $textBody, string $htmlBody): void
 {
     $host = alvoradaEmailSetting('ALVORADA_SMTP_HOST');
     $port = (int)alvoradaEmailSetting('ALVORADA_SMTP_PORT', '465');
@@ -55,9 +55,8 @@ function enviarEmailNewsletter(string $recipient): void
     $password = preg_replace('/\s+/', '', alvoradaEmailSetting('ALVORADA_SMTP_PASSWORD')) ?? '';
     $from = alvoradaEmailSetting('ALVORADA_EMAIL_FROM', $username);
     $fromName = alvoradaEmailSetting('ALVORADA_EMAIL_FROM_NAME', 'Supermercado Alvorada');
-    $siteUrl = rtrim(alvoradaEmailSetting('ALVORADA_SITE_URL'), '/');
 
-    if (!$host || !$username || !$password || !filter_var($from, FILTER_VALIDATE_EMAIL) || !$siteUrl || !filter_var($siteUrl, FILTER_VALIDATE_URL)) {
+    if (!$host || !$username || !$password || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
         throw new RuntimeException('Configure as variáveis SMTP e ALVORADA_SITE_URL no arquivo .env.local.php ou no ambiente.');
     }
     if (!in_array($encryption, ['tls', 'ssl'], true) || $port < 1 || $port > 65535) {
@@ -88,14 +87,8 @@ function enviarEmailNewsletter(string $recipient): void
         alvoradaSmtpCommand($socket, 'RCPT TO:<'.$recipient.'>', [250, 251]);
         alvoradaSmtpCommand($socket, 'DATA', [354]);
 
-        $subject = '=?UTF-8?B?'.base64_encode('Bem-vindo à Newsletter do Supermercado Alvorada').'?=';
-        $offersUrl = $siteUrl.'/#ofertas';
-        $safeOffersUrl = htmlspecialchars($offersUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $subject = '=?UTF-8?B?'.base64_encode($subject).'?=';
         $safeFromName = '=?UTF-8?B?'.base64_encode(str_replace(["\r", "\n"], '', $fromName)).'?=';
-        $welcome = 'Boas-vindas ao Supermercado Alvorada!';
-        $intro = 'Que bom ter você com a gente! Agora você vai receber nossas novidades, descontos e ofertas no seu e-mail.';
-        $textBody = "{$welcome}\r\n\r\n{$intro}\r\n\r\nConfira as ofertas do dia: {$offersUrl}\r\n";
-        $htmlBody = '<!doctype html><html lang="pt-BR"><body style="margin:0;padding:32px;background:#f7f2e8;font-family:Arial,sans-serif;color:#352316"><div style="max-width:560px;margin:auto;padding:32px;background:#fff;border-radius:16px"><p style="color:#b47d28;font-weight:bold;letter-spacing:2px">SUPERMERCADO ALVORADA</p><h1 style="color:#60371f">'.$welcome.'</h1><p>'.$intro.'</p><p style="margin:28px 0"><a href="'.$safeOffersUrl.'" style="display:inline-block;padding:14px 22px;border-radius:28px;background:#d49a3d;color:#352316;text-decoration:none;font-weight:bold">Acessar ofertas</a></p><p style="font-size:13px;color:#78695b">Se você não solicitou esta inscrição, pode ignorar esta mensagem.</p></div></body></html>';
         $boundary = '=_Alvorada_'.bin2hex(random_bytes(12));
         $headers = [
             'Date: '.gmdate('D, d M Y H:i:s').' +0000',
@@ -118,4 +111,37 @@ function enviarEmailNewsletter(string $recipient): void
     } finally {
         fclose($socket);
     }
+}
+
+
+function alvoradaSiteUrl(): string
+{
+    $url = rtrim(alvoradaEmailSetting('ALVORADA_SITE_URL'), '/');
+    if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(parse_url($url, PHP_URL_SCHEME), ['http','https'], true)) {
+        throw new RuntimeException('Configure ALVORADA_SITE_URL no ambiente.');
+    }
+    return $url;
+}
+
+function enviarEmailNewsletter(string $recipient): void
+{
+    $siteUrl = alvoradaSiteUrl();
+    $subject = 'Bem-vindo à Newsletter do Supermercado Alvorada';
+    $offersUrl = $siteUrl.'/#ofertas';
+    $safeOffersUrl = htmlspecialchars($offersUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $welcome = 'Boas-vindas ao Supermercado Alvorada!';
+    $intro = 'Que bom ter você com a gente! Agora você vai receber nossas novidades, descontos e ofertas no seu e-mail.';
+    $textBody = "{$welcome}\r\n\r\n{$intro}\r\n\r\nConfira as ofertas do dia: {$offersUrl}\r\n";
+    $htmlBody = '<!doctype html><html lang="pt-BR"><body style="margin:0;padding:32px;background:#f7f2e8;font-family:Arial,sans-serif;color:#352316"><div style="max-width:560px;margin:auto;padding:32px;background:#fff;border-radius:16px"><p style="color:#b47d28;font-weight:bold;letter-spacing:2px">SUPERMERCADO ALVORADA</p><h1 style="color:#60371f">'.$welcome.'</h1><p>'.$intro.'</p><p style="margin:28px 0"><a href="'.$safeOffersUrl.'" style="display:inline-block;padding:14px 22px;border-radius:28px;background:#d49a3d;color:#352316;text-decoration:none;font-weight:bold">Acessar ofertas</a></p><p style="font-size:13px;color:#78695b">Se você não solicitou esta inscrição, pode ignorar esta mensagem.</p></div></body></html>';
+    enviarEmailAlvorada($recipient, $subject, $textBody, $htmlBody);
+}
+
+function enviarEmailRecuperacaoSenha(string $recipient, string $token): void
+{
+    $url = alvoradaSiteUrl().'/auth/recuperar-senha.php?token='.rawurlencode($token);
+    $safeUrl = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $message = 'Use o link abaixo para criar uma nova senha. Ele expira em 30 minutos e pode ser usado uma única vez.';
+    $text = $message."\r\n\r\n".$url."\r\n\r\nSe você não pediu a recuperação, ignore este e-mail.";
+    $html = '<p>'.$message.'</p><p><a href="'.$safeUrl.'">Redefinir senha</a></p><p>Se você não pediu a recuperação, ignore este e-mail.</p>';
+    enviarEmailAlvorada($recipient,'Redefinição de senha · Supermercado Alvorada',$text,$html);
 }

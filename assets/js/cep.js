@@ -13,25 +13,34 @@
     } catch {}
   };
   async function json(url) {
-    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6500) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
-  async function lookup(rawCep) {
+  async function lookup(rawCep, { requireCoordinates = true } = {}) {
     const cep = normalize(rawCep);
     if (!/^\d{8}$/.test(cep)) throw new Error('Digite um CEP válido com 8 números.');
     const cached = getCache(cep);
-    if (cached && Date.now() - cached.savedAt < 30 * 24 * 60 * 60 * 1000) return cached;
+    if (cached && Date.now() - cached.savedAt < 30 * 24 * 60 * 60 * 1000 &&
+        (requireCoordinates ? Number.isFinite(cached.latitude) && Number.isFinite(cached.longitude) : cached.district)) return cached;
 
     let address;
+    if (!requireCoordinates) {
+      try {
+        address = await json(`/api/cep.php?cep=${cep}`);
+      } catch {}
+    }
     try {
-      const result = await json(`https://brasilapi.com.br/api/cep/v2/${cep}`);
-      address = {
-        street: result.street || '', district: result.neighborhood || '',
-        city: result.city || '', state: result.state || '',
-        latitude: Number(result.location?.coordinates?.latitude),
-        longitude: Number(result.location?.coordinates?.longitude)
-      };
+      if (!address) {
+        const result = await json(`https://brasilapi.com.br/api/cep/v2/${cep}`);
+        if (!requireCoordinates && !result.neighborhood) throw new Error('Bairro indisponível');
+        address = {
+          street: result.street || '', district: result.neighborhood || '',
+          city: result.city || '', state: result.state || '',
+          latitude: Number(result.location?.coordinates?.latitude),
+          longitude: Number(result.location?.coordinates?.longitude)
+        };
+      }
     } catch {
       try {
         const result = await json(`https://viacep.com.br/ws/${cep}/json/`);
@@ -44,7 +53,7 @@
     }
     if (!address.city || !address.state) throw new Error('CEP não encontrado. Confira os números e tente novamente.');
 
-    if (!Number.isFinite(address.latitude) || !Number.isFinite(address.longitude)) {
+    if (requireCoordinates && (!Number.isFinite(address.latitude) || !Number.isFinite(address.longitude))) {
       // BrasilAPI coordinates are optional; use the postal address as a geocoding fallback.
       const query = new URLSearchParams({ postalcode: cep, city: address.city, state: address.state, country: 'Brasil', countrycodes: 'br', format: 'jsonv2', addressdetails: '1', limit: '1' });
       try {
@@ -56,13 +65,55 @@
         }
       } catch {}
     }
-    if (!Number.isFinite(address.latitude) || !Number.isFinite(address.longitude)) {
+    if (requireCoordinates && (!Number.isFinite(address.latitude) || !Number.isFinite(address.longitude))) {
       throw new Error('O CEP foi encontrado, mas não há coordenadas disponíveis para calcular a distância e o frete.');
     }
     const result = { cep, ...address, savedAt: Date.now() };
     saveCache(cep, result);
     return result;
   }
+
+  document.querySelectorAll('form[data-cep-address-form]').forEach(form => {
+    const cepField = form.querySelector('[name="cep"]');
+    const district = form.querySelector('[name="bairro"]');
+    const city = form.querySelector('[name="cidade"]');
+    const status = form.querySelector('[data-cep-status]');
+    let revision = 0;
+    const filled = new Map();
+
+    async function fillAddress(showInvalid = false) {
+      const current = ++revision;
+      const cep = normalize(cepField.value);
+      for (const [field, value] of filled) {
+        if (field.value === value) field.value = '';
+      }
+      filled.clear();
+      status.textContent = '';
+      if (cep.length !== 8) {
+        if (showInvalid) status.textContent = 'Digite um CEP com 8 números.';
+        return;
+      }
+
+      const previousDistrict = district.value;
+      const previousCity = city.value;
+      status.textContent = 'Localizando CEP…';
+      try {
+        const address = await lookup(cep, { requireCoordinates: false });
+        if (current !== revision || normalize(cepField.value) !== cep) return;
+        for (const [field, previous, value] of [[district, previousDistrict, address.district], [city, previousCity, address.city]]) {
+          if (value && field.value === previous) {
+            field.value = value;
+            filled.set(field, value);
+          }
+        }
+        status.textContent = address.district ? 'Bairro e cidade localizados.' : 'Cidade localizada. Informe o bairro.';
+      } catch (error) {
+        if (current === revision && normalize(cepField.value) === cep) status.textContent = error.message;
+      }
+    }
+    cepField.addEventListener('input', () => fillAddress());
+    form.querySelector('[data-cep-lookup]').addEventListener('click', () => fillAddress(true));
+  });
 
   document.addEventListener('submit', async (event) => {
     const form = event.target.closest('form[data-cep-address-form]');

@@ -1,8 +1,11 @@
 <?php
 require_once __DIR__.'/../config/conexao.php';
 $erro='';
+$senhaRedefinida = !empty($_SESSION['senha_redefinida']);
+unset($_SESSION['senha_redefinida']);
 $returnTarget=(string)($_POST['return_to']??$_GET['voltar']??'');
 $returnTo=in_array($returnTarget,['checkout','cupons','pedidos','carrinho'],true)?$returnTarget:'';
+if (preg_match('~^/categoria\.php\?slug=[a-z0-9-]+\#produto-[1-9][0-9]*$~D', $returnTarget)) $returnTo=$returnTarget;
 if($_SERVER['REQUEST_METHOD']==='POST'){
     validarCsrf();
     $q=db()->prepare('SELECT id_usuario,nome,email,senha,perfil FROM usuarios WHERE email=?');
@@ -12,6 +15,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         session_regenerate_id(true);
         unset($u['senha']);
         $_SESSION['usuario']=$u;
+        if ($u['perfil']==='cliente' && str_starts_with($returnTo, '/categoria.php?')) {
+            header('Location: '.$returnTo);
+            exit;
+        }
         if($returnTo==='carrinho'&&$u['perfil']==='cliente'){
             header('Location: /cliente/carrinho.php?cupons=1#cupons');
             exit;
@@ -49,6 +56,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     </a>
     <section class="auth-card" aria-labelledby="login-title">
         <h1 id="login-title">Bem-vindo de volta</h1>
+        <?php if ($senhaRedefinida): ?><p class="notice success" role="status">Senha atualizada. Entre com sua nova senha.</p><?php endif; ?>
         <?php if($returnTo==='checkout'): ?><div class="notice">Entre na sua conta para continuar e finalizar o pedido.</div><?php elseif($returnTo==='cupons'):?><div class="notice">Entre na sua conta para resgatar e salvar seus cupons.</div><?php endif; ?>
         <?php if($erro): ?><div class="notice" role="alert"><?=h($erro)?></div><?php endif; ?>
         <form method="post" class="auth-form">
@@ -65,6 +73,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     </button>
                 </span>
             </label>
+            <p class="auth-switch"><a href="/auth/recuperar-senha.php">Esqueci minha senha</a></p>
             <button class="auth-submit" type="submit">Entrar</button>
         </form>
         <p class="auth-switch">É sua primeira visita? <a href="cadastro.php<?= $returnTo?'?voltar='.rawurlencode($returnTo):'' ?>">Crie sua conta</a></p>

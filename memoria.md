@@ -146,3 +146,41 @@ O terminal usado na última sessão não tinha `php` no PATH e o localhost não 
 - Corrigido o fluxo do botão de adicionar: a gravação do carrinho no armazenamento compartilhado agora retorna uma promessa e é aguardada antes de abrir `cliente/carrinho.php`, evitando perder o item durante a navegação. JavaScript da página de categoria atualizado para `v=26`.
 
 - Banana prata: substituída a foto antiga por uma foto individual em fundo marfim, no mesmo padrão das fotos do Hortifrúti. Arquivo `assets/images/produto-hortifruti-banana-prata.jpg`; migração `014_hortifruti_banana_photo.sql` aplicada ao banco e seed atualizado no `schema.sql`.
+
+## Ambiente local em 1º de dezembro de 2026
+
+- O servidor PHP do XAMPP foi iniciado na raiz do projeto e a loja foi aberta em [localhost:8000](http://localhost:8000/).
+- Para reiniciar o servidor, execute na pasta que contém `index.php`: `& C:\xampp\php\php.exe -S 127.0.0.1:8000`. O MySQL do XAMPP precisa estar ativo na porta `3306` para os recursos que consultam o banco.
+- Com autorização do usuário, `schema.sql` foi importado no MySQL local para inicializar o banco `supermercado_alvorada`. Ao final da importação, havia 372 produtos e 12 categorias.
+- A página inicial retornou HTTP 200 e exibiu um produto consultado no banco. O esquema já foi aplicado a esta instalação local.
+
+## Contas de demonstração no localhost
+
+Use a [tela de login](http://localhost:8000/auth/login.php). As contas abaixo foram geradas pelo `seed_demo.php` para testes locais.
+
+| Perfil | E-mail | Senha de demonstração |
+| --- | --- | --- |
+| Administrador | `admin@superalvorada.com` | `Admin123!` |
+| Separador | `separador@superalvorada.com` | `Separador123!` |
+| Entregador | `entregador@superalvorada.com` | `Entrega123!` |
+| Cliente | `cliente@alvorada.local` | `Cliente123!` |
+
+## Loja e atendimento
+
+- Fotos corrigidas no catálogo, nas ofertas e nos fluxos que usam as mesmas imagens. Foram atualizados o leite em pó integral 400 g, a carne moída, o peito de frango e seis itens de mercearia do encarte.
+- A seção de avaliações roda continuamente como a faixa de categorias, sem setas ou botão de pausa. O selo “Exemplos” foi removido.
+- A consulta de CEP preenche a cidade no seletor de localização e preenche bairro e cidade no cadastro de endereços do Perfil e de Meus Pedidos. A rota local `api/cep.php` consulta o ViaCEP. O CEP `08466-080` retornou Vila Roseira II, São Paulo, no teste.
+- Os produtos elegíveis sem estoque oferecem “Avise-me quando chegar”. A reposição aparece em Minha conta → Notificações. Produtos sujeitos a receita e itens com venda exclusiva para maiores de 18 anos ficam sem esse botão.
+
+## Painéis e perfis da equipe
+
+- Administração em `/admin/painel.php` e perfil em `/admin/perfil.php`. O painel tem logo oficial, busca, atalhos, resumo operacional e agenda. O catálogo exibe 15 produtos por página, com filtros e edição por item. O administrador pode gerenciar preços, estoque, equipe, raio de entrega, cancelamentos e auditoria.
+- Separação em `/separacao/painel.php` e perfil em `/separacao/perfil.php`. O painel traz fila, busca, agenda, pesagem, faltas e substituições. Cada pedido abre um checklist com progresso persistente e confirmação de retirada no balcão. O perfil mostra os dados da conta, a atividade e o resumo da operação, com edição de nome e telefone.
+- Entrega em `/entrega/painel.php` e perfil em `/entrega/perfil.php`. O painel traz busca, agenda, mapa, recebimento de pedidos, confirmação de coleta, conclusão com PIN de seis dígitos e registro de ocorrências. O perfil mostra o raio configurado, os indicadores da conta e a atividade recente, com edição de nome e telefone.
+
+## Recuperação de senha e newsletter
+
+- O login exibe “Esqueci minha senha”. O link de recuperação expira em 30 minutos e é de uso único. Foram testados a redefinição, o login com a nova senha e o bloqueio da reutilização.
+- Os formulários de newsletter da página inicial e do carrinho usam `api/newsletter.php`. A inscrição é salva no banco e o envio de boas-vindas registrado para evitar duplicatas. Se o envio falhar, uma nova inscrição pode tentar novamente após cinco minutos.
+- Recuperação e newsletter compartilham o SMTP do Gmail configurado em `.env.local.php`. O Gmail aceitou a autenticação e o remetente. Os testes de SMTP foram encerrados antes do envio de mensagens reais. A senha de app fica no arquivo local ignorado pelo Git, e os links de e-mail usam `http://localhost:8000`.
+- As migrações `047` a `054` foram aplicadas no banco local e incorporadas ao `schema.sql`. Elas cobrem fotos, avisos de estoque, coleta e substituição de pedidos, checklist, recuperação de senha e envio da newsletter.

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/../config/conexao.php';
+require_once __DIR__.'/../config/operacao-pedidos.php';
 require_once __DIR__.'/../config/entrega.php';
 require_once __DIR__.'/../config/senha.php';
 verificarAcesso('cliente');
@@ -46,14 +47,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             alterarSenhaDaConta($pdo,$id,$_POST);
             $msg='Senha alterada com sucesso.';$activeSection='configuracoes';
         }elseif($action==='aprovacao'){
-            $item=(int)($_POST['item']??0);$approved=($_POST['resposta']??'')==='aprovar';
-            $q=$pdo->prepare("SELECT i.id_item,i.id_pedido FROM itens_pedido i JOIN pedidos p USING(id_pedido) WHERE i.id_item=? AND p.id_cliente=? AND p.status='aguardando_aprovacao'");
-            $q->execute([$item,$id]);$line=$q->fetch();
-            if(!$line)throw new RuntimeException('Esta aprovação já foi respondida ou não está disponível.');
-            $pdo->prepare('INSERT INTO respostas_item(id_item,cliente_aprovou,respondido_em) VALUES(?,?,NOW()) ON DUPLICATE KEY UPDATE cliente_aprovou=VALUES(cliente_aprovou),respondido_em=NOW()')->execute([$item,$approved?1:0]);
-            if(!$approved)$pdo->prepare("UPDATE itens_pedido SET status_item='em_falta' WHERE id_item=?")->execute([$item]);
-            $pdo->prepare("UPDATE pedidos SET status='em_separacao' WHERE id_pedido=? AND id_cliente=? AND status='aguardando_aprovacao'")->execute([(int)$line['id_pedido'],$id]);
-            $msg=$approved?'Substituição aprovada.':'Item recusado e removido do pedido.';$activeSection='aprovacoes';
+            $approved=($_POST['resposta']??'')==='aprovar';
+            responderAjustePedido($pdo,(int)($_POST['item']??0),$id,$approved);
+            $msg=$approved?'Ajuste aprovado.':'Item recusado e marcado em falta.';$activeSection='aprovacoes';
         }elseif($action==='endereco'){
             $cep=preg_replace('/\D/','',$_POST['cep']??'');
             $street=trim($_POST['logradouro']??'');$number=trim($_POST['numero']??'');$district=trim($_POST['bairro']??'');$city=trim($_POST['cidade']??'');
@@ -72,15 +68,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$q->rowCount())throw new RuntimeException('Você já adicionou esse cupom à sua conta.');
             $msg='Cupom adicionado à sua conta. Você poderá selecioná-lo no checkout.';$activeSection='cupons';
         }elseif($action==='cancelar'){
-            $orderId=(int)($_POST['pedido']??0);$q=$pdo->prepare("SELECT id_cupom FROM pedidos WHERE id_pedido=? AND id_cliente=? AND status='pendente'");$q->execute([$orderId,$id]);$couponId=$q->fetchColumn();
-            $q=$pdo->prepare("UPDATE pedidos SET status='cancelado' WHERE id_pedido=? AND id_cliente=? AND status='pendente'");$q->execute([$orderId,$id]);
-            if($q->rowCount()&&$couponId){$pdo->prepare('UPDATE cupons_clientes SET id_pedido=NULL,usado_em=NULL WHERE id_usuario=? AND id_cupom=? AND id_pedido=?')->execute([$id,(int)$couponId,$orderId]);$pdo->prepare('UPDATE cupons SET usos=GREATEST(usos-1,0) WHERE id_cupom=?')->execute([(int)$couponId]);}
-            $msg=$q->rowCount()?'Pedido cancelado.':'Só é possível cancelar pedidos pendentes.';$activeSection='pedidos';
+            $msg=cancelarPedidoOperacional($pdo,(int)($_POST['pedido']??0),$id)?'Pedido cancelado.':'Só é possível cancelar pedidos pendentes.';
+            $activeSection='pedidos';
         }
     }catch(Throwable $e){
         $error=$action==='senha'
             ? ($e instanceof DomainException?$e->getMessage():'Não foi possível alterar a senha. Tente novamente.')
-            : ($e instanceof RuntimeException?$e->getMessage():'Não foi possível salvar as alterações. Verifique se o e-mail já está sendo usado.');
+            : (($e instanceof RuntimeException || $e instanceof DomainException)?$e->getMessage():'Não foi possível salvar as alterações. Verifique se o e-mail já está sendo usado.');
         $activeSection=$action==='senha'?'configuracoes':($action==='aprovacao'?'aprovacoes':'perfil');
     }
 }
@@ -89,13 +83,15 @@ $q=$pdo->prepare('SELECT id_usuario,nome,email,telefone,data_nascimento,foto_per
 $q=$pdo->prepare('SELECT * FROM enderecos WHERE id_usuario=? ORDER BY id_endereco DESC');$q->execute([$id]);$addresses=$q->fetchAll();
 $firstAddress=$addresses[0]??null;
 $q=$pdo->prepare('SELECT p.*,e.logradouro,e.numero,e.bairro,e.cidade,e.cep FROM pedidos p LEFT JOIN enderecos e USING(id_endereco) WHERE p.id_cliente=? ORDER BY p.data_criacao DESC');$q->execute([$id]);$orders=$q->fetchAll();
-$q=$pdo->prepare("SELECT i.id_item,i.qtd_solicitada,i.qtd_separada,i.preco_aplicado,i.status_item,p.nome produto,o.id_pedido,o.data_criacao FROM itens_pedido i JOIN pedidos o USING(id_pedido) JOIN produtos p USING(id_produto) LEFT JOIN respostas_item r USING(id_item) WHERE o.id_cliente=? AND o.status='aguardando_aprovacao' AND r.cliente_aprovou IS NULL ORDER BY o.data_criacao DESC");$q->execute([$id]);$approvals=$q->fetchAll();
+$q=$pdo->prepare("SELECT i.id_item,i.qtd_solicitada,i.qtd_separada,i.preco_aplicado,i.status_item,p.nome produto,s.nome substituto,i.preco_substituicao,o.id_pedido,o.data_criacao FROM itens_pedido i JOIN pedidos o USING(id_pedido) JOIN produtos p USING(id_produto) JOIN respostas_item r USING(id_item) LEFT JOIN produtos s ON s.id_produto=i.substituido_id_produto WHERE o.id_cliente=? AND o.status='aguardando_aprovacao' AND r.cliente_aprovou IS NULL ORDER BY o.data_criacao DESC");$q->execute([$id]);$approvals=$q->fetchAll();
 $q=$pdo->prepare("SELECT COUNT(*) FROM pedidos WHERE id_cliente=? AND status IN ('pronto','em_transito')");$q->execute([$id]);$deliveries=(int)$q->fetchColumn();
 $q=$pdo->prepare("SELECT COUNT(*) FROM pedidos WHERE id_cliente=? AND status='entregue'");$q->execute([$id]);$completedPurchases=(int)$q->fetchColumn();
 $q=$pdo->prepare('SELECT c.* FROM cupons c LEFT JOIN cupons_clientes cc ON cc.id_cupom=c.id_cupom AND cc.id_usuario=? WHERE c.ativo=1 AND (c.validade IS NULL OR c.validade>=CURRENT_DATE) AND (c.limite_usos IS NULL OR c.usos<c.limite_usos) AND cc.id_cupom IS NULL ORDER BY c.validade IS NULL,c.validade,c.codigo');$q->execute([$id]);$availableCoupons=$q->fetchAll();
 $q=$pdo->prepare('SELECT c.*,cc.usado_em FROM cupons_clientes cc JOIN cupons c USING(id_cupom) WHERE cc.id_usuario=? ORDER BY cc.resgatado_em DESC');$q->execute([$id]);$myCoupons=$q->fetchAll();
 $notificationOrders=array_values(array_filter($orders,fn($o)=>in_array($o['status'],['aguardando_aprovacao','em_transito','problema'],true)));
-$notificationCount=count($notificationOrders);
+require_once __DIR__.'/../config/avisos-estoque.php';
+$avisosDaConta=avisosEstoqueDaSessao();
+$notificationCount=count($notificationOrders)+count(array_filter($avisosDaConta, fn($aviso) => $aviso['reposicao_em'] !== null));
 $countOrders=count($orders);$countApprovals=count($approvals);$countAddresses=count($addresses);
 function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($date)):'—';}
 ?>
@@ -143,11 +139,11 @@ function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($
                     <?php if(!$orders):?><div class="profile-empty"><span>▤</span><strong>Você ainda não tem pedidos</strong><p>Seus pedidos aparecerão aqui depois da primeira compra.</p><a href="/">Explorar produtos</a></div><?php else:?><?php $orderCards=array_slice($orders,0,6); require __DIR__.'/../includes/order-cards.php'; ?><?php endif;?>
                 </section>
                 <section class="profile-card profile-section" id="aprovacoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">PRECISAMOS DA SUA RESPOSTA</span><h2>Aprovações pendentes</h2></div><span class="profile-count"><?=$countApprovals?></span></div>
-                    <?php if(!$approvals):?><div class="profile-empty compact"><span>✓</span><strong>Nenhuma aprovação pendente</strong><p>Avisaremos quando precisarmos confirmar uma substituição.</p></div><?php else:foreach($approvals as $line):?><div class="profile-approval"><div><strong>Pedido #<?=$line['id_pedido']?> · <?=h($line['produto'])?></strong><p>Solicitado: <?=$line['qtd_solicitada']?> · Separado: <?=$line['qtd_separada']??'—'?></p></div><form method="post" class="profile-approval-actions"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="aprovacao"><input type="hidden" name="item" value="<?=$line['id_item']?>"><button name="resposta" value="aprovar">Aprovar</button><button class="is-secondary" name="resposta" value="recusar">Recusar</button></form></div><?php endforeach;endif;?>
+                    <?php if(!$approvals):?><div class="profile-empty compact"><span>✓</span><strong>Nenhuma aprovação pendente</strong><p>Avisaremos quando precisarmos confirmar uma substituição.</p></div><?php else:foreach($approvals as $line):?><div class="profile-approval"><div><strong>Pedido #<?=$line['id_pedido']?> · <?=h($line['produto'])?></strong><?php if($line['substituto']):?><p>Substituição proposta: <?=h($line['substituto'])?> · <?=dinheiro((float)$line['preco_substituicao'])?> por unidade de medida</p><?php endif;?><p>Solicitado: <?=$line['qtd_solicitada']?> · Separado: <?=$line['qtd_separada']??'—'?></p></div><form method="post" class="profile-approval-actions"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="aprovacao"><input type="hidden" name="item" value="<?=$line['id_item']?>"><button name="resposta" value="aprovar">Aprovar</button><button class="is-secondary" name="resposta" value="recusar">Recusar</button></form></div><?php endforeach;endif;?>
                 </section>
                 <section class="profile-card profile-section" id="enderecos"><div class="profile-section-heading"><div><span class="profile-eyebrow">ENTREGA</span><h2>Endereços salvos</h2></div></div>
                     <?php if(!$addresses):?><div class="profile-empty compact"><span>⌖</span><strong>Nenhum endereço cadastrado</strong><p>Adicione um endereço para agilizar a finalização das compras.</p></div><?php else:?><div class="profile-address-list"><?php foreach($addresses as $address):?><article class="profile-address"><span class="profile-address-icon" aria-label="Localização"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-7.1 8-13a8 8 0 1 0-16 0c0 5.9 8 13 8 13Z"/><circle cx="12" cy="9" r="2.7"/></svg></span><div><strong><?=h($address['logradouro'])?>, <?=h($address['numero'])?></strong><p><?=h($address['bairro'])?> · <?=h($address['cidade'])?> · <?=h($address['cep'])?></p></div><span class="profile-address-status <?=$address['atendido']?'':'is-outside'?>"><?=$address['atendido']?'Atendido':'Fora da área'?></span></article><?php endforeach;?></div><?php endif;?>
-                    <details class="profile-address-add" id="novo-endereco"><summary>+ Adicionar endereço</summary><form method="post" class="profile-form" data-cep-address-form><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="endereco"><label>Logradouro<input name="logradouro" autocomplete="address-line1" required></label><div class="form-row"><label>Número<input name="numero" required></label><label>CEP<input name="cep" inputmode="numeric" autocomplete="postal-code" pattern="\d{5}-?\d{3}" placeholder="01000-000" required></label></div><div class="form-row"><label>Bairro<input name="bairro" required></label><label>Cidade<input name="cidade" autocomplete="address-level2" required></label></div><p data-cep-status role="status" aria-live="polite"></p><button class="profile-primary-button" type="submit">Localizar CEP e salvar endereço</button></form></details>
+                    <details class="profile-address-add" id="novo-endereco"><summary>+ Adicionar endereço</summary><form method="post" class="profile-form" data-cep-address-form><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="endereco"><label>Logradouro<input name="logradouro" autocomplete="address-line1" required></label><div class="form-row"><label>Número<input name="numero" required></label><label>CEP<input name="cep" inputmode="numeric" autocomplete="postal-code" pattern="\d{5}-?\d{3}" placeholder="01000-000" required></label></div><div class="form-row"><label>Bairro<input name="bairro" required></label><label>Cidade<input name="cidade" autocomplete="address-level2" required></label></div><button class="button light" type="button" data-cep-lookup>Consultar CEP</button><p data-cep-status role="status" aria-live="polite"></p><button class="profile-primary-button" type="submit">Salvar endereço</button></form></details>
                 </section>
             </div>
             <div class="profile-column profile-column-side">
@@ -157,13 +153,13 @@ function profileDate(?string $date):string{return $date?date('d/m/Y',strtotime($
                     <details class="profile-coupon-available"><summary>Ver cupons disponíveis (<?=count($availableCoupons)?>)</summary><?php if(!$availableCoupons):?><p class="profile-muted-text">Não há novos cupons disponíveis no momento.</p><?php else:?><div class="profile-coupon-list"><?php foreach($availableCoupons as $coupon):?><article class="profile-coupon-item"><div><strong><?=h($coupon['codigo'])?></strong><span><?=h($coupon['titulo'])?> · <?=$coupon['tipo']==='frete_gratis'?'Frete grátis':(($coupon['tipo']==='percentual'?rtrim(rtrim(number_format((float)$coupon['valor'],2,'.',''),'0'),'.').'%':dinheiro((float)$coupon['valor'])).' de desconto')?></span><small><?=h($coupon['descricao']?:'Adicione este cupom e use no checkout.')?><?php if((float)$coupon['pedido_minimo']>0):?> · Pedido mínimo <?=dinheiro((float)$coupon['pedido_minimo'])?><?php endif;?></small></div><form method="post"><input type="hidden" name="csrf" value="<?=csrf()?>"><input type="hidden" name="acao" value="resgatar_cupom"><input type="hidden" name="codigo_cupom" value="<?=h($coupon['codigo'])?>"><button type="submit">Adicionar</button></form></article><?php endforeach;?></div><?php endif;?></details>
                 </section>
                 <section class="profile-card profile-side-card" id="entregas"><span class="profile-eyebrow">LOGÍSTICA</span><h2>Entregas</h2><div class="profile-mini-stat"><?=$deliveries?><span> pedidos em rota ou prontos</span></div><p>O agendamento de entregas ainda não está habilitado. Acompanhe o andamento em Meus Pedidos.</p><a href="#pedidos">Ver pedidos →</a></section>
-                <section class="profile-card profile-section profile-notifications" id="notificacoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">ATUALIZAÇÕES</span><h2>Notificações</h2></div></div><?php if(!$notificationOrders):?><p class="profile-muted-text">Você não tem notificações no momento.</p><?php else:foreach(array_slice($notificationOrders,0,5) as $order):?><div class="profile-notification"><span class="profile-notification-dot"></span><div><strong>Pedido #<?=$order['id_pedido']?> · <?=h(str_replace('_',' ',$order['status']))?></strong><small><?=profileDate($order['data_criacao'])?> · <?=dinheiro((float)$order['valor_total'])?></small></div></div><?php endforeach;endif;?></section>
+                <section class="profile-card profile-section profile-notifications" id="notificacoes"><div class="profile-section-heading"><div><span class="profile-eyebrow">ATUALIZAÇÕES</span><h2>Notificações</h2></div></div><?php require __DIR__.'/../includes/notificacoes-estoque.php'; ?><?php if(!$notificationOrders && !$avisosDaConta):?><p class="profile-muted-text">Você não tem notificações no momento.</p><?php else:foreach(array_slice($notificationOrders,0,5) as $order):?><div class="profile-notification"><span class="profile-notification-dot"></span><div><strong>Pedido #<?=$order['id_pedido']?> · <?=h(str_replace('_',' ',$order['status']))?></strong><small><?=profileDate($order['data_criacao'])?> · <?=dinheiro((float)$order['valor_total'])?></small></div></div><?php endforeach;endif;?></section>
                 <?php require __DIR__.'/../includes/form-alterar-senha.php'; ?>
             </div>
         </div>
     </main>
 </div>
-<script src="/assets/js/cep.js"></script>
+<script src="/assets/js/cep.js?v=4"></script>
 <script>
 const profileNav=[...document.querySelectorAll('.profile-nav a')];
 const profileSections=[...document.querySelectorAll('.profile-section[id],.profile-overview[id],.profile-side-card[id]')];

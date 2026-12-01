@@ -4,7 +4,7 @@ require_once __DIR__.'/includes/atendimento.php';
 
 $pages = [
     'contato' => 'Contato',
-    'entrega' => 'Entrega em até 50 km',
+    'entrega' => 'Área de entrega',
     'trocas' => 'Trocas e Devoluções',
     'perguntas-frequentes' => 'Perguntas Frequentes',
     'privacidade' => 'Política de Privacidade',
@@ -36,7 +36,7 @@ $title = $pages[$page] ?? 'Página não encontrada';
             <p>Fale com a equipe Alvorada sobre produtos, entregas ou pedidos. Se já fez uma compra, tenha o número do pedido à mão.</p>
             <a class="button" href="<?=h(alvoradaWhatsApp('Olá! Preciso de atendimento no Supermercado Alvorada.'))?>">Abrir WhatsApp</a>
         <?php break; case 'entrega': ?>
-            <p>Atendemos endereços em até 50 km da loja. Informe seu CEP para consultar a cobertura, o frete e as modalidades disponíveis. Fora do raio, o sistema oferece retirada gratuita.</p>
+            <p>Informe seu CEP para consultar a cobertura, o frete e as modalidades disponíveis. Fora do raio, o sistema oferece retirada gratuita.</p>
             <a class="button" href="/cliente/carrinho.php#cart-cep">Consultar meu CEP</a>
         <?php break; case 'trocas': ?>
             <p>Para solicitar troca, devolução ou informar um produto incorreto, danificado ou faltante, fale com a equipe. Informe o número do pedido e identifique o item. A equipe orientará sobre a solução e a devolução, quando aplicável.</p>

@@ -3,10 +3,10 @@ require_once __DIR__.'/flyer-photos.php';
 $orderItems = [];
 if ($orderCards) {
     $query = db()->prepare(
-        'SELECT i.*, p.nome, p.imagem_url, p.tipo_medida, r.cliente_aprovou,
+        'SELECT i.*, p.nome, p.imagem_url, p.tipo_medida, r.id_resposta, r.cliente_aprovou, s.nome substituto,
          (SELECT MIN(e.slug) FROM itens_encarte_site e WHERE e.id_produto=p.id_produto) AS encarte_slug
          FROM itens_pedido i JOIN pedidos o USING(id_pedido) JOIN produtos p USING(id_produto)
-         LEFT JOIN respostas_item r USING(id_item)
+         LEFT JOIN respostas_item r USING(id_item) LEFT JOIN produtos s ON s.id_produto=i.substituido_id_produto
          WHERE o.id_cliente=? AND i.id_pedido IN ('.implode(',', array_fill(0, count($orderCards), '?')).')
          ORDER BY i.id_item'
     );
@@ -26,13 +26,14 @@ $focusedOrder = filter_input(INPUT_GET, 'pedido', FILTER_VALIDATE_INT);
     $number = (int)$order['id_pedido'];
     $items = $orderItems[$number] ?? [];
     $pickup = $order['modalidade_entrega'] === 'retirada';
+    $waitingForCollection = !$pickup && $order['status'] === 'em_transito' && empty($order['coleta_confirmada_em']);
     $destination = trim(($order['logradouro'] ?? '').' '.($order['numero'] ?? ''));
     $cep = $order['cep_entrega'] ?: ($order['cep'] ?? '');
 ?>
     <article class="order-card" id="pedido-<?=$number?>">
         <header class="order-card-header">
             <div><h3>Pedido #<?=$number?></h3><time datetime="<?=h(str_replace(' ', 'T', $order['data_criacao']))?>"><?=date('d/m/Y · H:i', strtotime($order['data_criacao']))?></time></div>
-            <span class="order-card-status" data-status="<?=h($order['status'])?>"><?=h($orderStatuses[$order['status']] ?? $order['status'])?></span>
+            <span class="order-card-status" data-status="<?=h($waitingForCollection ? 'pronto' : $order['status'])?>"><?=h($waitingForCollection ? 'Aguardando coleta' : ($orderStatuses[$order['status']] ?? $order['status']))?></span>
         </header>
         <p class="order-card-destination"><?=h($orderDelivery[$order['modalidade_entrega']] ?? 'Entrega')?><?php if(!$pickup && $destination):?> · <?=h($destination)?><?php endif;?></p>
         <?php
@@ -45,6 +46,7 @@ $focusedOrder = filter_input(INPUT_GET, 'pedido', FILTER_VALIDATE_INT);
         ];
         if($pickup)unset($progress['em_transito']);
         $currentStep=$order['status']==='aguardando_aprovacao'?'em_separacao':$order['status'];
+        if ($waitingForCollection) $currentStep='pronto';
         $stepKeys=array_keys($progress);
         $currentIndex=array_search($currentStep,$stepKeys,true);
         ?>
@@ -87,9 +89,9 @@ $focusedOrder = filter_input(INPUT_GET, 'pedido', FILTER_VALIDATE_INT);
                         <span class="order-card-photo order-card-no-photo" aria-hidden="true">▧</span>
                     <?php endif;?>
                     <div><strong><?=h($item['nome'])?></strong><small><?=h($quantity)?> <?=h($item['tipo_medida'])?> · <?=dinheiro((float)$item['preco_aplicado'])?> por <?=($item['tipo_medida']==='KG'?'kg':'unidade')?></small>
-                        <?php if($item['qtd_separada']!==null):?><small>Quantidade separada <?=h(rtrim(rtrim((string)$item['qtd_separada'], '0'), '.'))?> <?=h($item['tipo_medida'])?></small><?php endif;?>
+                        <?php if($item['substituto']):?><small>Substituto <?=h($item['substituto'])?> · <?=dinheiro((float)$item['preco_substituicao'])?> por <?=($item['tipo_medida']==='KG'?'kg':'unidade')?></small><?php endif;?><?php if($item['qtd_separada']!==null):?><small>Quantidade separada <?=h(rtrim(rtrim((string)$item['qtd_separada'], '0'), '.'))?> <?=h($item['tipo_medida'])?></small><?php endif;?>
                     </div>
-                    <?php if(!empty($showOrderResponses) && $order['status']==='aguardando_aprovacao' && $item['cliente_aprovou']===null):?>
+                    <?php if(!empty($showOrderResponses) && $order['status']==='aguardando_aprovacao' && $item['id_resposta'] && $item['cliente_aprovou']===null):?>
                         <form class="order-card-actions" method="post">
                             <input type="hidden" name="csrf" value="<?=h(csrf())?>">
                             <input type="hidden" name="acao" value="responder">
@@ -113,7 +115,7 @@ $focusedOrder = filter_input(INPUT_GET, 'pedido', FILTER_VALIDATE_INT);
                 <?php if($order['data_entrega']):?><div><dt>Agendamento</dt><dd><?=date('d/m/Y', strtotime($order['data_entrega']))?> <?=h($order['horario_entrega'])?></dd></div><?php endif;?>
             </dl>
         </details>
-        <?php if(($pickup && $order['status']==='pronto') || (!$pickup && $order['status']==='em_transito')):?>
+        <?php if(($pickup && $order['status']==='pronto') || (!$pickup && $order['status']==='em_transito' && !$waitingForCollection)):?>
             <p class="order-card-pin"><?=$pickup?'Código de retirada':'PIN de entrega'?> <strong><?=h($order['pin_entrega'])?></strong></p>
         <?php endif;?>
         <?php if($order['status']==='pendente'):?>

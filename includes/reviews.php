@@ -14,7 +14,7 @@ $reviews = [
 <section class="customer-reviews" aria-labelledby="customer-reviews-title" data-reviews>
     <div class="container">
         <header class="customer-reviews-heading">
-            <p>O que nossos clientes dizem <small class="customer-reviews-label">Exemplos</small></p>
+            <p>O que nossos clientes dizem</p>
             <h2 id="customer-reviews-title">Experiências que fazem parte do seu dia</h2>
             <div class="customer-reviews-ornament" aria-hidden="true">
                 <svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
@@ -23,6 +23,8 @@ $reviews = [
             </div>
         </header>
         <div class="customer-reviews-grid" id="customer-reviews-track" tabindex="0" aria-label="Avaliações de clientes">
+          <div class="customer-reviews-track">
+            <div class="customer-reviews-set">
             <?php foreach ($reviews as $index => [$name, $location, $quote]): ?>
                 <figure class="customer-review">
                     <blockquote><p><?=h($quote)?></p></blockquote>
@@ -37,12 +39,9 @@ $reviews = [
                     </figcaption>
                 </figure>
             <?php endforeach; ?>
-        </div>
-        <div class="customer-reviews-controls" hidden>
-            <button type="button" data-reviews-prev aria-label="Avaliações anteriores" aria-controls="customer-reviews-track">‹</button>
-            <div class="customer-reviews-pages" aria-label="Páginas de avaliações"></div>
-            <button type="button" data-reviews-next aria-label="Próximas avaliações" aria-controls="customer-reviews-track">›</button>
+            </div>
+          </div>
         </div>
     </div>
 </section>
-<script src="/assets/js/reviews.js?v=2" defer></script>
+<script src="/assets/js/reviews.js?v=7" defer></script>

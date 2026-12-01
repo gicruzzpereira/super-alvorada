@@ -178,7 +178,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                         <?php foreach($matchingEnds as $address): ?><option value="<?=$address['id_endereco']?>"><?=h($address['logradouro'].' '.$address['numero'].', '.$address['bairro'].' · '.$address['cep'])?></option><?php endforeach; ?>
                     </select>
                 </label>
-                <p class="checkout-shipping">Frete: <strong><?=dinheiro($frete)?></strong>. Entrega disponível em até 50 km da loja; acima dessa distância, somente retirada grátis.</p>
+                <p class="checkout-shipping">Frete: <strong><?=dinheiro($frete)?></strong>. Fora da área de entrega, a retirada na loja é gratuita.</p>
             <?php endif; ?>
             <form method="post" class="checkout-payment-form" id="checkout-form">
                 <input type="hidden" name="csrf" value="<?=h($checkoutCsrf)?>">

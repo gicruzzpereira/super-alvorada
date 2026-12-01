@@ -24,7 +24,7 @@ $footerColumns = [
     'Atendimento' => [
         'Minha Conta' => $footerAccountUrl,
         'Rastrear Pedido' => $footerOrdersUrl,
-        'Entrega em até 50 km' => '/informacoes.php?pagina=entrega',
+        'Área de entrega' => '/informacoes.php?pagina=entrega',
         'Trocas e Devoluções' => '/informacoes.php?pagina=trocas',
         'Perguntas Frequentes' => '/informacoes.php?pagina=perguntas-frequentes',
     ],

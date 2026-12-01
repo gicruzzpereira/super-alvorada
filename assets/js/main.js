@@ -136,6 +136,39 @@ document.addEventListener('DOMContentLoaded',()=>{
  const cityDisplay=document.querySelector('[data-location-city]');
  if(!trigger||!dialog||!form||!cityInput||!cepInput||!cityDisplay)return;
  const locationKey='alvorada-delivery-location';
+ const status=form.querySelector('[data-location-status]');
+ const submit=form.querySelector('[type="submit"]');
+ const cepDigits=()=>cepInput.value.replace(/\D/g,'');
+ let lookup;
+ let cityFilledFromCep=false;
+ function lookupCity(cep){
+  if(lookup?.cep===cep)return lookup.promise;
+  status.textContent='Localizando CEP…';
+  const promise=window.AlvoradaCep.lookup(cep,{requireCoordinates:false}).then(found=>{
+   if(lookup?.promise===promise&&cepDigits()===cep){
+    cityInput.value=found.city;
+    cityFilledFromCep=true;
+    status.textContent=`${found.city} – ${found.state}`;
+   }
+   return found;
+  }).catch(error=>{
+   if(lookup?.promise===promise){
+    lookup=null;
+    if(cepDigits()===cep)status.textContent=error.message;
+   }
+   throw error;
+  });
+  lookup={cep,promise};
+  return promise;
+ }
+ cepInput.addEventListener('input',()=>{
+  lookup=null;
+  status.textContent='';
+  if(cityFilledFromCep)cityInput.value='';
+  cityFilledFromCep=false;
+  const cep=cepDigits();
+  if(cep.length===8)lookupCity(cep).catch(()=>{});
+ });
  const applyLocation=location=>{
   const city=(location?.cidade||'São Paulo').trim();
   cityDisplay.textContent=city;
@@ -148,21 +181,25 @@ document.addEventListener('DOMContentLoaded',()=>{
  trigger.addEventListener('click',event=>{
   event.preventDefault();
   dialog.showModal();
-  cityInput.focus();
+  status.textContent='';
+  cepInput.focus();
  });
  dialog.querySelectorAll('[data-location-close]').forEach(button=>button.addEventListener('click',()=>dialog.close()));
  form.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!form.reportValidity())return;
-  const status=form.querySelector('[data-location-status]');
-  const cep=cepInput.value.trim();
+  const cep=cepDigits();
   let location={cidade:cityInput.value.trim(),cep};
   if(cep){
-   if(!window.AlvoradaCep){if(status)status.textContent='Não foi possível iniciar a consulta do CEP.';return;}
-   try{if(status)status.textContent='Localizando CEP…';const found=await window.AlvoradaCep.lookup(cep);location={...location,cidade:found.city,cep:found.cep,latitude:found.latitude,longitude:found.longitude,logradouro:found.street,bairro:found.district,uf:found.state};cityInput.value=found.city;}
-   catch(error){if(status)status.textContent=error.message||'Não foi possível localizar este CEP.';return;}
+   submit.disabled=true;
+   try{
+    const found=await lookupCity(cep);
+    if(!dialog.open||cepDigits()!==cep)return;
+    location={cidade:found.city,cep:found.cep,latitude:found.latitude,longitude:found.longitude,logradouro:found.street,bairro:found.district,uf:found.state};
+   }catch{return;}
+   finally{submit.disabled=false;}
   }
-  if(!location.cidade)return;
+  if(!location.cidade){status.textContent='Digite o CEP ou informe sua cidade.';cityInput.focus();return;}
   try{localStorage.setItem(locationKey,JSON.stringify(location));}catch{}
   window.AlvoradaCustomerState?.sync();
   applyLocation(location);

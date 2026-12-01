@@ -88,16 +88,17 @@ function gerarCodigoPedidoSeguro(PDO $pdo): string {
 
 function opcoesFretePorCep(PDO $pdo, string $cep, bool $allowPickupOutsideArea=false, ?float $latitude=null, ?float $longitude=null, array $address=[]): array {
     $location=coordenadasCepEntrega($cep,$latitude,$longitude,$address);
-    $settings=$pdo->query("SELECT chave,valor FROM configuracoes WHERE chave IN ('frete_padrao','loja_latitude','loja_longitude')")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $settings=$pdo->query("SELECT chave,valor FROM configuracoes WHERE chave IN ('frete_padrao','loja_latitude','loja_longitude','raio_entrega_km')")->fetchAll(PDO::FETCH_KEY_PAIR);
     $rawLatitude=$settings['loja_latitude']??'-23.55052';
     $rawLongitude=$settings['loja_longitude']??'-46.63331';
     if(!is_numeric($rawLatitude)||!is_numeric($rawLongitude)||(float)$rawLatitude < -90||(float)$rawLatitude > 90||(float)$rawLongitude < -180||(float)$rawLongitude > 180)throw new RuntimeException('As coordenadas da loja precisam ser configuradas corretamente.');
     $storeLatitude=(float)$rawLatitude;
     $storeLongitude=(float)$rawLongitude;
     $distance=distanciaEntregaKm($storeLatitude,$storeLongitude,$location['latitude'],$location['longitude']);
-    if($distance>50){
+    $radius=max(1,min(500,(int)($settings['raio_entrega_km']??50)));
+    if($distance>$radius){
         if($allowPickupOutsideArea)return ['cep'=>$location['cep'],'distancia_km'=>$distance,'agendada'=>null,'expressa'=>null,'retirada'=>0.0,'entrega_disponivel'=>false,'endereco'=>$location['endereco'],'agendamento'=>configuracaoAgendamento($pdo)];
-        throw new OutOfBoundsException('Este CEP está fora da nossa área de entrega, a mais de 50 km da loja. Para essa região, está disponível somente a retirada gratuita.');
+        throw new OutOfBoundsException('Este CEP está fora da nossa área de entrega, a mais de '.$radius.' km da loja. Para essa região, está disponível somente a retirada gratuita.');
     }
 
     $base=max(0,(float)($settings['frete_padrao']??5));

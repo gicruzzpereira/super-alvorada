@@ -1,11 +1,10 @@
 <?php
 
-function alterarSenhaDaConta(PDO $pdo, int $id, array $input): void
+function validarNovaSenha(array $input): string
 {
-    $current = $input['senha_atual'] ?? '';
     $new = $input['senha_nova'] ?? '';
     $confirm = $input['senha_confirmacao'] ?? '';
-    if (!is_string($current) || !is_string($new) || !is_string($confirm)) {
+    if (!is_string($new) || !is_string($confirm)) {
         throw new DomainException('Preencha os campos de senha.');
     }
     if (mb_strlen($new) < 8 || strlen($new) > 72 || str_contains($new, "\0")) {
@@ -14,6 +13,14 @@ function alterarSenhaDaConta(PDO $pdo, int $id, array $input): void
     if ($new !== $confirm) {
         throw new DomainException('A confirmação precisa ser igual à nova senha.');
     }
+    return $new;
+}
+
+function alterarSenhaDaConta(PDO $pdo, int $id, array $input): void
+{
+    $current = $input['senha_atual'] ?? '';
+    if (!is_string($current)) throw new DomainException('Preencha os campos de senha.');
+    $new = validarNovaSenha($input);
     $query = $pdo->prepare('SELECT senha FROM usuarios WHERE id_usuario=?');
     $query->execute([$id]);
     $hash = $query->fetchColumn();

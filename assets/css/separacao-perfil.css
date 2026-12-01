@@ -1,0 +1,50 @@
+.separacao-profile .admin-profile-sidebar { display: flex; flex-direction: column; }
+.separacao-profile .admin-profile-sidebar .separacao-sidebar-label { display: inline-flex; align-items: center; gap: 8px; background: transparent; padding: 0; font-size: inherit; }
+.separacao-sidebar-label svg { width: 19px; height: 19px; flex: none; }
+.separacao-sidebar-account { margin-top: auto; padding: 20px 10px 4px; display: grid; gap: 4px; }
+.separacao-sidebar-account a, .separacao-sidebar-account button { color: #fff2df; font-size: .85rem; text-decoration: underline; }
+.separacao-sidebar-account button { padding: 0; background: none; }
+.separacao-sidebar-account strong { margin-top: 7px; }
+.separacao-account-modules { border-left: 2px solid #9c754e; padding-left: 17px; margin: 18px 0 0 5px; }
+.separacao-account-modules li { position: relative; }
+.separacao-account-modules li::before { content: ""; position: absolute; left: -24px; top: 20px; width: 11px; height: 11px; border-radius: 50%; background: var(--brown); border: 2px solid #fffdf9; box-shadow: 0 0 0 1px var(--brown); }
+.separacao-account-modules a { grid-template-columns: minmax(0,1fr) auto; column-gap: 8px; align-items: start; }
+.separacao-account-modules small { grid-column: 1 / -1; }
+.separacao-account-modules span { grid-column: 2; grid-row: 1; border-radius: 20px; padding: 2px 7px; background: #e2e5c7; color: #3f4823; font-size: .72rem; font-weight: 750; }
+.separacao-detail-heading > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.separacao-detail-heading h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); }
+.separacao-detail-heading p { margin: 7px 0 13px; }
+.separacao-detail-heading label { display: block; font-weight: 700; margin-bottom: 4px; }
+.separacao-detail-heading progress { display: block; width: 100%; height: 9px; border: 0; appearance: none; accent-color: var(--brown); }
+.separacao-detail-heading progress::-webkit-progress-bar { background: #e4d6c3; border-radius: 20px; }
+.separacao-detail-heading progress::-webkit-progress-value { background: var(--brown); border-radius: 20px; }
+.separacao-detail-heading progress::-moz-progress-bar { background: var(--brown); border-radius: 20px; }
+.separacao-detail-form { display: grid; grid-template-columns: minmax(0,1.75fr) minmax(190px,1fr); gap: 12px; align-items: start; }
+.separacao-check-row + .separacao-check-row { border-top: 1px solid var(--line); }
+.separacao-check-row { padding: 10px 0; }
+.separacao-check-product { display: grid; grid-template-columns: 48px minmax(0,1fr) auto; gap: 9px; align-items: center; }
+.separacao-check-product img, .separacao-check-placeholder { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; background: #f5ead8; }
+.separacao-check-placeholder { display: grid; place-items: center; color: var(--brown); }
+.separacao-check-placeholder svg { width: 23px; height: 23px; }
+.separacao-check-product strong { display: block; overflow-wrap: anywhere; }
+.separacao-check-product small { display: block; color: #725842; }
+.separacao-check-product .separacao-check-missing { color: #8b382a; font-weight: 700; }
+.separacao-check-box { font-size: .8rem; white-space: nowrap; }
+.separacao-check-fields { display: grid; grid-template-columns: minmax(85px,.7fr) minmax(0,1.5fr); gap: 6px 10px; margin-top: 8px; }
+.separacao-check-fields label, .separacao-detail-summary label { font-size: .8rem; font-weight: 650; }
+.separacao-check-fields select, .separacao-check-fields input[type=number], .separacao-detail-summary input { display: block; width: 100%; box-sizing: border-box; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: inherit; }
+.separacao-profile input[type=checkbox] { accent-color: var(--brown); }
+.separacao-detail-summary button { display: block; width: 100%; margin-top: 7px; }
+.separacao-detail-summary button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 1000px) {
+  .separacao-detail-form { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 760px) {
+  .separacao-sidebar-account { grid-template-columns: auto auto 1fr; justify-items: start; padding: 4px 8px; }
+  .separacao-sidebar-account strong { justify-self: end; margin: 0; }
+  .separacao-sidebar-account small { display: none; }
+}
+@media (max-width: 390px) {
+  .separacao-check-product { grid-template-columns: 42px minmax(0,1fr); }
+  .separacao-check-box { grid-column: 2; }
+}

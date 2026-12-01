@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__.'/../config/conexao.php';
 require_once __DIR__.'/../config/entrega.php';
-require_once __DIR__.'/../config/email.php';
+if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['newsletter_signup'])) {
+    require __DIR__.'/../api/newsletter.php';
+    exit;
+}
 require_once __DIR__.'/../includes/flyer-photos.php';
 
 $user=$_SESSION['usuario']??null;
@@ -78,27 +81,6 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['apply_coupon'])){
         }
     }
     header('Location: /cliente/carrinho.php');
-    exit;
-}
-
-if($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['newsletter_signup'])){
-    validarCsrf();
-    $email=filter_var(trim((string)($_POST['newsletter_email']??'')),FILTER_VALIDATE_EMAIL);
-    if(!$email){$_SESSION['newsletter_message']='Digite um e-mail válido para se inscrever.';}
-    else try{
-        if(!$pdo)$pdo=db();
-        $pdo->exec('CREATE TABLE IF NOT EXISTS newsletter_inscritos (id_inscrito INT AUTO_INCREMENT PRIMARY KEY,email VARCHAR(190) NOT NULL UNIQUE,ativo TINYINT(1) NOT NULL DEFAULT 1,consentido_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-        $newsletter=$pdo->prepare('INSERT INTO newsletter_inscritos(email) VALUES(?) ON DUPLICATE KEY UPDATE ativo=1');
-        $newsletter->execute([$email]);
-        try{
-            enviarEmailNewsletter($email);
-            $_SESSION['newsletter_message']='Inscrição confirmada. Enviamos um e-mail de boas-vindas com o link para acessar as ofertas.';
-        }catch(Throwable $mailError){
-            error_log('Newsletter email delivery failed: '.$mailError->getMessage());
-            $_SESSION['newsletter_message']='Sua inscrição foi salva. O e-mail de boas-vindas está indisponível no momento.';
-        }
-    }catch(Throwable $e){$_SESSION['newsletter_message']='Não foi possível concluir sua inscrição agora. Tente novamente.';}
-    header('Location: '.((($_POST['newsletter_return']??'')==='home')?'/#newsletter':'/cliente/carrinho.php#newsletter'));
     exit;
 }
 
@@ -207,7 +189,7 @@ $csrfToken=csrf();
 </main>
 
 <?php require __DIR__.'/../includes/reviews.php'; ?>
-<section class="cart-newsletter" id="newsletter" aria-labelledby="newsletter-title"><div class="container"><p class="cart-newsletter-kicker">Nossa Newsletter</p><h2 id="newsletter-title">Inscreva-se em nossa Newsletter<br>para receber ofertas exclusivas</h2><p class="cart-newsletter-copy">Receba novidades, descontos e ofertas do Supermercado Alvorada diretamente no seu e-mail.</p><?php if($newsletterMessage):?><p class="cart-newsletter-status" role="status"><?=h($newsletterMessage)?></p><?php endif;?><form class="cart-newsletter-form" method="post"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="newsletter_signup" value="1"><label class="sr-only" for="newsletter-email">Seu e-mail</label><input id="newsletter-email" name="newsletter_email" type="email" maxlength="190" autocomplete="email" placeholder="Digite seu e-mail" required><button type="submit">Inscrever-se</button></form></div></section>
+<section class="cart-newsletter" id="newsletter" aria-labelledby="newsletter-title"><div class="container"><p class="cart-newsletter-kicker">Nossa Newsletter</p><h2 id="newsletter-title">Inscreva-se em nossa Newsletter<br>para receber ofertas exclusivas</h2><p class="cart-newsletter-copy">Receba novidades, descontos e ofertas do Supermercado Alvorada diretamente no seu e-mail.</p><?php if($newsletterMessage):?><p class="cart-newsletter-status" role="status"><?=h($newsletterMessage)?></p><?php endif;?><form class="cart-newsletter-form" action="/api/newsletter.php" method="post"><input type="hidden" name="csrf" value="<?=h($csrfToken)?>"><input type="hidden" name="newsletter_signup" value="1"><label class="sr-only" for="newsletter-email">Seu e-mail</label><input id="newsletter-email" name="newsletter_email" type="email" maxlength="190" autocomplete="email" placeholder="Digite seu e-mail" required><button type="submit">Inscrever-se</button></form></div></section>
 
 <?php require __DIR__.'/../includes/favorites-dialog.php'; ?><?php require __DIR__.'/../includes/site-footer.php'; ?>
 
